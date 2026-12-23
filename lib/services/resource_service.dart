@@ -302,6 +302,9 @@ class ResourceService extends ChangeNotifier {
     }
   }
 
+  /// Maps an allowed file extension to the MIME type stored with the upload.
+  /// Keep this in sync with the "resources" bucket allowed_mime_types list in
+  /// supabase/migrations/009_security_hardening.sql.
   String _mimeTypeFor(String extension) {
     switch (extension.toLowerCase()) {
       case 'pdf':
@@ -314,15 +317,39 @@ class ResourceService extends ChangeNotifier {
         return 'application/msword';
       case 'docx':
         return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      case 'txt':
+      case 'dart':
+      case 'py':
+      case 'js':
+      case 'ts':
+      case 'java':
+      case 'cpp':
+      case 'c':
+      case 'cs':
+        return 'text/plain';
       case 'png':
         return 'image/png';
       case 'jpg':
       case 'jpeg':
         return 'image/jpeg';
+      case 'gif':
+        return 'image/gif';
+      case 'webp':
+        return 'image/webp';
       case 'mp4':
         return 'video/mp4';
+      case 'webm':
+        return 'video/webm';
+      case 'mov':
+        return 'video/quicktime';
+      case 'avi':
+        return 'video/x-msvideo';
+      case 'zip':
+        return 'application/zip';
+      case 'rar':
+        return 'application/vnd.rar';
       default:
-        return 'application/$extension';
+        return 'application/octet-stream';
     }
   }
 
@@ -435,7 +462,8 @@ class ResourceService extends ChangeNotifier {
         return ['ppt', 'pptx', 'pdf'];
       case ResourceType.image:
       case ResourceType.diagram:
-        return ['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp'];
+        // SVG is intentionally excluded: uploaded SVGs can carry scripts.
+        return ['jpg', 'jpeg', 'png', 'gif', 'webp'];
       case ResourceType.video:
         return ['mp4', 'webm', 'mov', 'avi'];
       case ResourceType.exercise:

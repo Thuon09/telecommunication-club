@@ -881,11 +881,13 @@ class CommunityService extends ChangeNotifier {
   }
 
   String _generateSlug(String title) {
-    return title
+    final slug = title
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-|-$'), '')
-        .substring(0, title.length.clamp(0, 80));
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    // Clamp the slug itself: its length differs from title.length whenever
+    // punctuation or repeated spaces were collapsed.
+    return slug.length > 80 ? slug.substring(0, 80) : slug;
   }
 
   void _setLoading(bool loading) {

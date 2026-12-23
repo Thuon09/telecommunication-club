@@ -271,15 +271,37 @@ class AuthService extends ChangeNotifier {
     try {
       String? avatarUrl;
 
-      // Upload avatar if provided
+      // Upload avatar if provided. The storage policy for the "avatars" bucket
+      // requires the object name to start with the user's id ("<uid>/<file>"),
+      // so do NOT prefix it with the bucket name.
       if (avatarFile != null) {
+        final rawExt = (avatarFile.name.contains('.')
+                ? avatarFile.name.split('.').last
+                : avatarFile.path.split('.').last)
+            .toLowerCase();
+        final ext = const ['jpg', 'jpeg', 'png', 'webp', 'gif'].contains(rawExt)
+            ? rawExt
+            : 'jpg';
+        final contentType = switch (ext) {
+          'png' => 'image/png',
+          'webp' => 'image/webp',
+          'gif' => 'image/gif',
+          _ => 'image/jpeg',
+        };
         final fileName =
-            'avatars/${_currentUser!.id}/${DateTime.now().millisecondsSinceEpoch}.${avatarFile.path.split('.').last}';
+            '${_currentUser!.id}/${DateTime.now().millisecondsSinceEpoch}.$ext';
         final fileBytes = await avatarFile.readAsBytes();
 
         await SupabaseService.instance.client.storage
             .from('avatars')
-            .uploadBinary(fileName, fileBytes);
+            .uploadBinary(
+              fileName,
+              fileBytes,
+              fileOptions: FileOptions(
+                contentType: contentType,
+                cacheControl: '3600',
+              ),
+            );
 
         avatarUrl = SupabaseService.instance.client.storage
             .from('avatars')

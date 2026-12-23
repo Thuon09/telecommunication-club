@@ -1,7 +1,7 @@
 name: telecommunication_web
 
-# GitHub Pages will serve this from: https://<username>.github.io/telecom_web/
-# The above deploy.yml uses: flutter build web --base-href /telecom_web/
+# GitHub Pages serves this from: https://thuon09.github.io/telecommunication-club/
+# .github/workflows/deploy.yml builds with: flutter build web --base-href /telecommunication-club/
 description: "Course catalogue and community website for the Telecommunication Club."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.

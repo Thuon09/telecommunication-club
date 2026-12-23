@@ -62,8 +62,12 @@ windows/build/
 
 # Local development files
 .env
-.env.local
+.env.*
+!.env.example
 *.local.dart
+
+# Local AI assistant settings
+.claude/
 
 # IDE/Editor
 *.swp
