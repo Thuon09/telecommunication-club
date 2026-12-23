@@ -12,14 +12,14 @@ jobs:
       
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.13.x' # Using version close to user's
+          flutter-version: '3.24.0' # Updated to support Dart SDK ^3.13.7
           channel: 'stable'
           
       - name: Install dependencies
         run: flutter pub get
 
       - name: Build Web
-        run: flutter build web --base-href /Telecom-Club/ --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+        run: flutter build web --base-href /telecommunication-club/ --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
         
       - name: Upload production-ready build files
         uses: actions/upload-pages-artifact@v3
