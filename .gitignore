@@ -51,7 +51,7 @@ backups/
 *.sql.gz
 
 # Generated config files with secrets (generated at build time)
-lib/config/supabase_config.dart
+# lib/config/supabase_config.dart
 
 # Build output directories
 android/build/
