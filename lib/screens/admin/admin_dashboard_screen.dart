@@ -429,13 +429,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
   Future<List<Map<String, dynamic>>> _loadUsers() async {
     try {
-      final response = await SupabaseService.instance.db
-          .from('profiles')
-          .select(
-            'id, email, username, full_name, avatar_url, role, academic_year, professional_status, created_at',
-          )
-          .order('created_at', ascending: false)
-          .limit(100);
+      final response = await SupabaseService.instance.db.rpc(
+        'admin_list_profiles',
+      );
 
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {

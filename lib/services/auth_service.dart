@@ -49,16 +49,27 @@ class AuthService extends ChangeNotifier {
     });
   }
 
+  /// Columns on `profiles` that the public API is allowed to read. `email` is
+  /// intentionally excluded by migration 010 and sourced from the Supabase Auth
+  /// session for the signed-in user.
+  static const _profileColumns =
+      'id, username, full_name, avatar_url, bio, role, academic_year, '
+      'professional_status, created_at, updated_at';
+
   /// Load user profile from database
   Future<void> _loadUserProfile(String userId) async {
     try {
       final response = await SupabaseService.instance.db
           .from('profiles')
-          .select()
+          .select(_profileColumns)
           .eq('id', userId)
           .single();
 
-      _currentUser = UserProfile.fromJson(response);
+      final profileJson = Map<String, dynamic>.from(response as Map);
+      profileJson['email'] =
+          SupabaseService.instance.currentUser?.email ?? '';
+
+      _currentUser = UserProfile.fromJson(profileJson);
       notifyListeners();
     } catch (e) {
       debugPrint('Error loading user profile: $e');
@@ -72,11 +83,17 @@ class AuthService extends ChangeNotifier {
     try {
       final response = await SupabaseService.instance.db
           .from('profiles')
-          .select()
+          .select(_profileColumns)
           .eq('id', userId)
           .single();
 
-      return UserProfile.fromJson(response);
+      final profileJson = Map<String, dynamic>.from(response as Map);
+      final currentUser = SupabaseService.instance.currentUser;
+      profileJson['email'] = currentUser != null && currentUser.id == userId
+          ? currentUser.email ?? ''
+          : '';
+
+      return UserProfile.fromJson(profileJson);
     } catch (e) {
       debugPrint('Error getting user profile: $e');
       return null;
