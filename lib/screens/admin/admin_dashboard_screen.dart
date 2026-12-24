@@ -53,7 +53,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       final pendingResourcesSnapshot = await db
           .from('resources')
           .select('id')
-          .eq('status', 'pending');
+          .eq('is_approved', false);
       final subjectsSnapshot = await db.from('subjects').select('id');
       final lessonsSnapshot = await db.from('lessons').select('id');
 
@@ -182,6 +182,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }
 
   Widget _buildStatsGrid(BuildContext context) {
+    final pendingReports = _stats['pending_reports'] ?? 0;
+    final pendingResources = _stats['pending_resources'] ?? 0;
     final stats = [
       _StatCard(
         title: 'Total Users',
@@ -230,16 +232,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         value: _stats['pending_reports']?.toString() ?? '0',
         icon: Icons.flag_rounded,
         color: Colors.red,
-        trend: _stats['pending_reports']! > 0 ? 'Needs review' : 'All clear',
-        isAlert: _stats['pending_reports']! > 0,
+        trend: pendingReports > 0 ? 'Needs review' : 'All clear',
+        isAlert: pendingReports > 0,
       ),
       _StatCard(
         title: 'Pending Resources',
         value: _stats['pending_resources']?.toString() ?? '0',
         icon: Icons.pending_actions_rounded,
         color: Colors.amber[700]!,
-        trend: _stats['pending_resources']! > 0 ? 'Needs review' : 'All clear',
-        isAlert: _stats['pending_resources']! > 0,
+        trend: pendingResources > 0 ? 'Needs review' : 'All clear',
+        isAlert: pendingResources > 0,
       ),
     ];
 
@@ -310,8 +312,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
 
         // Tab content
-        Container(
-          constraints: const BoxConstraints(minHeight: 500),
+        SizedBox(
+          height: 560,
           child: TabBarView(
             controller: _tabController,
             children: [
@@ -463,7 +465,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
             if (isMobile) {
               return Column(
-                children: [_buildAcademicYearsList(context, academicService)],
+                children: [
+                  Expanded(
+                    child: _buildAcademicYearsList(context, academicService),
+                  ),
+                ],
               );
             }
 
@@ -738,9 +744,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           .from('resources')
           .select('''
             *,
-            uploader:profiles!uploader_id(username, full_name, avatar_url)
+            uploader:profiles!uploaded_by(username, full_name, avatar_url)
           ''')
-          .eq('status', 'pending')
+          .eq('is_approved', false)
           .order('created_at', ascending: false)
           .limit(50);
 
@@ -1653,7 +1659,9 @@ class _PendingResourceCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _ResourceTag(label: resource['type'] as String? ?? 'Unknown'),
+              _ResourceTag(
+                label: resource['resource_type'] as String? ?? 'Unknown',
+              ),
               if (resource['subject_id'] != null)
                 _ResourceTag(label: 'Subject ID: ${resource['subject_id']}'),
             ],
@@ -1709,11 +1717,7 @@ class _PendingResourceCard extends StatelessWidget {
     try {
       await SupabaseService.instance.db
           .from('resources')
-          .update({
-            'status': 'approved',
-            'reviewed_by': AuthService.instance.currentUser!.id,
-            'reviewed_at': DateTime.now().toIso8601String(),
-          })
+          .update({'is_approved': true, 'is_active': true})
           .eq('id', resource['id'] as String);
 
       if (context.mounted) {
@@ -1733,11 +1737,7 @@ class _PendingResourceCard extends StatelessWidget {
     try {
       await SupabaseService.instance.db
           .from('resources')
-          .update({
-            'status': 'rejected',
-            'reviewed_by': AuthService.instance.currentUser!.id,
-            'reviewed_at': DateTime.now().toIso8601String(),
-          })
+          .update({'is_approved': false, 'is_active': false})
           .eq('id', resource['id'] as String);
 
       if (context.mounted) {
