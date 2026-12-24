@@ -78,6 +78,27 @@ class ResourceService extends ChangeNotifier {
     }
   }
 
+  /// Fetch resources attached to a single lesson without replacing the
+  /// chapter-level list held by the service.
+  Future<List<Resource>> fetchResourcesForLesson(String lessonId) async {
+    try {
+      final response = await SupabaseService.instance.db
+          .from('resources')
+          .select('*, profiles!uploaded_by(username, full_name, avatar_url)')
+          .eq('lesson_id', lessonId)
+          .eq('is_approved', true)
+          .eq('is_active', true)
+          .order('created_at', ascending: false);
+
+      return (response as List)
+          .map((json) => Resource.fromJson(json as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('Error loading lesson resources: $e');
+      return const [];
+    }
+  }
+
   /// Load resources for a lesson
   Future<void> loadResourcesForLesson(String lessonId) async {
     _setLoading(true);

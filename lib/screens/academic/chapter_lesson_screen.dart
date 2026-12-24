@@ -27,6 +27,8 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
   Chapter? _chapter;
   Subject? _subject;
   Lesson? _selectedLesson;
+  final Map<String, List<Resource>> _lessonResources = {};
+  final Set<String> _loadingLessonResourceIds = {};
 
   @override
   void initState() {
@@ -55,6 +57,69 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
     }
 
     if (mounted) setState(() {});
+
+    final firstLesson = _selectedLesson;
+    if (firstLesson != null) {
+      await _loadLessonResources(firstLesson.id);
+    }
+  }
+
+  Future<void> _loadLessonResources(
+    String lessonId, {
+    bool force = false,
+  }) async {
+    if (!force && _lessonResources.containsKey(lessonId)) return;
+    if (_loadingLessonResourceIds.contains(lessonId)) return;
+
+    if (mounted) {
+      setState(() => _loadingLessonResourceIds.add(lessonId));
+    } else {
+      _loadingLessonResourceIds.add(lessonId);
+    }
+
+    try {
+      final resources = await context
+          .read<ResourceService>()
+          .fetchResourcesForLesson(lessonId);
+      if (!mounted) return;
+      setState(() {
+        _lessonResources[lessonId] = resources;
+      });
+    } catch (e) {
+      debugPrint('Error loading lesson resources: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _loadingLessonResourceIds.remove(lessonId));
+      } else {
+        _loadingLessonResourceIds.remove(lessonId);
+      }
+    }
+  }
+
+  void _selectLesson(Lesson lesson) {
+    setState(() => _selectedLesson = lesson);
+    _loadLessonResources(lesson.id);
+  }
+
+  Future<void> _openUploadDialog(
+    BuildContext context, {
+    String? lessonId,
+    String? contextLabel,
+  }) async {
+    final resourceService = context.read<ResourceService>();
+    await showResourceUploadDialog(
+      context,
+      subjectId: _chapter?.subjectId,
+      chapterId: widget.chapterId,
+      lessonId: lessonId,
+      contextLabel: contextLabel ?? _chapter?.title,
+    );
+    if (!mounted) return;
+
+    await resourceService.loadResourcesForChapter(widget.chapterId);
+    if (lessonId != null) {
+      await _loadLessonResources(lessonId, force: true);
+    }
   }
 
   @override
@@ -192,7 +257,7 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
 
         // Selected lesson content
         if (_selectedLesson != null) ...[
-          _buildLessonContent(context, _selectedLesson!),
+          _buildLessonContent(context, _selectedLesson!, canUpload),
           const SizedBox(height: 24),
         ],
 
@@ -201,7 +266,8 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
           SectionHeading(
             eyebrow: _chapter?.title ?? 'Chapter',
             title: 'Resources',
-            subtitle: 'Slides, PDFs and supplementary materials for this chapter',
+            subtitle:
+                'Slides, PDFs and supplementary materials for this chapter',
           ),
           if (canUpload) ...[
             const SizedBox(height: 12),
@@ -269,7 +335,7 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
         // Main content area
         Expanded(
           child: _selectedLesson != null
-              ? _buildLessonContent(context, _selectedLesson!)
+              ? _buildLessonContent(context, _selectedLesson!, canUpload)
               : _buildEmptyLessonState(context),
         ),
       ],
@@ -278,14 +344,9 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
 
   Widget _buildUploadButton(BuildContext context) {
     return OutlinedButton.icon(
-      onPressed: () => showResourceUploadDialog(
-        context,
-        subjectId: _chapter?.subjectId,
-        chapterId: widget.chapterId,
-        contextLabel: _chapter?.title,
-      ),
+      onPressed: () => _openUploadDialog(context),
       icon: const Icon(Icons.upload_file_rounded, size: 18),
-      label: const Text('Upload slides / PDF'),
+      label: const Text('Upload file'),
     );
   }
 
@@ -294,10 +355,9 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
       canUpload
           ? 'No resources yet. Upload a PDF or PPTX for this chapter.'
           : 'No resources have been uploaded for this chapter yet.',
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: AppColors.textMuted,
-        height: 1.45,
-      ),
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted, height: 1.45),
     );
   }
 
@@ -321,14 +381,16 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
               const SizedBox(height: 16),
               Text(
                 'No lessons yet',
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: AppColors.textSecondary),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Lessons will appear here once added.',
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),
             ],
           ),
@@ -347,13 +409,17 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
         return _LessonListItem(
           lesson: lesson,
           isSelected: isSelected,
-          onTap: () => setState(() => _selectedLesson = lesson),
+          onTap: () => _selectLesson(lesson),
         );
       },
     );
   }
 
-  Widget _buildLessonContent(BuildContext context, Lesson lesson) {
+  Widget _buildLessonContent(
+    BuildContext context,
+    Lesson lesson,
+    bool canUpload,
+  ) {
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,8 +484,10 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
                 const SizedBox(height: 24),
                 Text(
                   lesson.content,
-                  style: Theme.of(context).textTheme.bodyLarge
-                      ?.copyWith(color: AppColors.textSecondary, height: 1.7),
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: AppColors.textSecondary,
+                    height: 1.7,
+                  ),
                 ),
                 const SizedBox(height: 24),
 
@@ -503,6 +571,14 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
                   const SizedBox(height: 16),
                   _buildReferences(context, lesson.references),
                 ],
+
+                // Files attached directly to this lesson
+                if (canUpload ||
+                    _lessonResources[lesson.id]?.isNotEmpty == true ||
+                    _loadingLessonResourceIds.contains(lesson.id)) ...[
+                  const SizedBox(height: 24),
+                  _buildLessonResourcesSection(context, lesson, canUpload),
+                ],
               ],
             ),
           ),
@@ -512,6 +588,80 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
           _buildLessonNavigation(context, lesson),
         ],
       ),
+    );
+  }
+
+  Widget _buildLessonResourcesSection(
+    BuildContext context,
+    Lesson lesson,
+    bool canUpload,
+  ) {
+    final resources = _lessonResources[lesson.id] ?? const <Resource>[];
+    final isLoading = _loadingLessonResourceIds.contains(lesson.id);
+
+    final heading = SectionHeading(
+      eyebrow: 'Lesson ${lesson.lessonNumber}',
+      title: 'Lesson Resources',
+      subtitle: resources.isEmpty
+          ? 'Files attached directly to this lesson'
+          : '${resources.length} file${resources.length == 1 ? '' : 's'} for this lesson',
+    );
+
+    final uploadButton = FilledButton.icon(
+      onPressed: () => _openUploadDialog(
+        context,
+        lessonId: lesson.id,
+        contextLabel: lesson.title,
+      ),
+      icon: const Icon(Icons.upload_file_rounded, size: 18),
+      label: const Text('Upload file'),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 520) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  heading,
+                  if (canUpload) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(width: double.infinity, child: uploadButton),
+                  ],
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: heading),
+                if (canUpload) ...[const SizedBox(width: 16), uploadButton],
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        if (isLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (resources.isEmpty)
+          Text(
+            canUpload
+                ? 'No files for this lesson yet. Upload a PDF, slides, or other file with the button above.'
+                : 'No files have been uploaded for this lesson yet.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: AppColors.textMuted,
+              height: 1.45,
+            ),
+          )
+        else
+          _buildResourcesList(context, resources),
+      ],
     );
   }
 
@@ -703,8 +853,9 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
                     ),
                     Text(
                       url,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: AppColors.textMuted),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -741,8 +892,9 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
               Expanded(
                 child: Text(
                   ref,
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(color: AppColors.textSecondary),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -765,9 +917,7 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
             icon: const Icon(Icons.arrow_back_rounded),
             label: const Text('Previous'),
             onPressed: currentIndex > 0
-                ? () => setState(
-                    () => _selectedLesson = lessons[currentIndex - 1],
-                  )
+                ? () => _selectLesson(lessons[currentIndex - 1])
                 : null,
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -783,10 +933,8 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
           child: FilledButton.icon(
             icon: const Icon(Icons.arrow_forward_rounded),
             label: const Text('Next'),
-            onPressed: currentIndex < lessons.length - 1
-                ? () => setState(
-                    () => _selectedLesson = lessons[currentIndex + 1],
-                  )
+            onPressed: currentIndex >= 0 && currentIndex < lessons.length - 1
+                ? () => _selectLesson(lessons[currentIndex + 1])
                 : null,
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -824,8 +972,9 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
             const SizedBox(height: 8),
             Text(
               'Choose a lesson from the sidebar to view its content.',
-              style: Theme.of(context).textTheme.bodyLarge
-                  ?.copyWith(color: AppColors.textMuted),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: AppColors.textMuted),
               textAlign: TextAlign.center,
             ),
           ],
@@ -1058,14 +1207,83 @@ IconData _getIconData(String iconName) {
 }
 
 // Also need LessonDetailScreen
-class LessonDetailScreen extends StatelessWidget {
+class LessonDetailScreen extends StatefulWidget {
   final String lessonId;
 
   const LessonDetailScreen({super.key, required this.lessonId});
 
   @override
+  State<LessonDetailScreen> createState() => _LessonDetailScreenState();
+}
+
+class _LessonDetailScreenState extends State<LessonDetailScreen> {
+  Lesson? _lesson;
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadLesson();
+    });
+  }
+
+  Future<void> _loadLesson() async {
+    final lesson = await context.read<AcademicService>().getLesson(
+      widget.lessonId,
+    );
+    if (!mounted) return;
+    setState(() {
+      _lesson = lesson;
+      _isLoading = false;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    // Redirect to chapter screen with lesson selected
-    return ChapterLessonScreen(chapterId: '');
+    final lesson = _lesson;
+    if (lesson != null) {
+      return ChapterLessonScreen(chapterId: lesson.chapterId);
+    }
+
+    return SiteScaffold(
+      currentPath: '/lesson/${widget.lessonId}',
+      sections: [
+        Section(
+          top: 100,
+          bottom: 100,
+          child: Center(
+            child: _isLoading
+                ? const CircularProgressIndicator()
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.menu_book_outlined,
+                        size: 56,
+                        color: AppColors.textMuted,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Lesson not found',
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                      ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            Navigator.of(context).pushNamed('/learning'),
+                        icon: const Icon(Icons.school_outlined),
+                        label: const Text('Browse subjects'),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
   }
 }

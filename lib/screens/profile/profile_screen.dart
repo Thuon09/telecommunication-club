@@ -19,54 +19,92 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _ProfileScreenState extends State<ProfileScreen> {
   UserProfile? _profile;
   List<Post> _userPosts = [];
   List<Article> _userArticles = [];
   List<Bookmark> _bookmarks = [];
+  int _selectedTab = 0;
+  bool _isLoadingProfile = true;
+  bool _profileLoadFailed = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadProfile();
     });
   }
 
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
   Future<void> _loadProfile() async {
+    if (!mounted) return;
     final authService = context.read<AuthService>();
     final targetUserId = widget.userId ?? authService.currentUser?.id;
 
     if (targetUserId == null) {
-      if (mounted) Navigator.of(context).pushNamed('/login');
+      if (mounted) {
+        setState(() {
+          _isLoadingProfile = false;
+          _profileLoadFailed = true;
+        });
+        Navigator.of(context).pushNamed('/login');
+      }
       return;
     }
 
-    try {
-      _profile = await authService.getUserProfile(targetUserId);
+    setState(() {
+      _isLoadingProfile = true;
+      _profileLoadFailed = false;
+    });
 
-      // Load user's content
-      if (targetUserId == authService.currentUser?.id) {
-        final communityService = context.read<CommunityService>();
-        await communityService.loadUserPosts(targetUserId);
-        await communityService.loadUserArticles(targetUserId);
-        _bookmarks = await communityService.loadUserBookmarks();
-        _userPosts = communityService.posts;
-        _userArticles = communityService.articles;
+    try {
+      final profile = await authService.getUserProfile(targetUserId);
+      if (!mounted) return;
+
+      if (profile == null) {
+        setState(() {
+          _isLoadingProfile = false;
+          _profileLoadFailed = true;
+        });
+        return;
       }
 
-      if (mounted) setState(() {});
+      var posts = <Post>[];
+      var articles = <Article>[];
+      var bookmarks = <Bookmark>[];
+
+      // Load the signed-in user's content. A community-service failure should
+      // not prevent the profile itself from rendering.
+      if (targetUserId == authService.currentUser?.id) {
+        try {
+          final communityService = context.read<CommunityService>();
+          await communityService.loadUserPosts(targetUserId);
+          await communityService.loadUserArticles(targetUserId);
+          bookmarks = await communityService.loadUserBookmarks();
+          posts = List<Post>.from(communityService.posts);
+          articles = List<Article>.from(communityService.articles);
+        } catch (e) {
+          debugPrint('Error loading profile activity: $e');
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _profile = profile;
+        _userPosts = posts;
+        _userArticles = articles;
+        _bookmarks = bookmarks;
+        _isLoadingProfile = false;
+        _profileLoadFailed = false;
+      });
     } catch (e) {
       debugPrint('Error loading profile: $e');
+      if (mounted) {
+        setState(() {
+          _isLoadingProfile = false;
+          _profileLoadFailed = true;
+        });
+      }
     }
   }
 
@@ -80,10 +118,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ? '/profile/${widget.userId}'
                 : '/profile',
             sections: [
-              const Section(
+              Section(
                 top: 100,
                 bottom: 100,
-                child: Center(child: CircularProgressIndicator()),
+                child: _isLoadingProfile || !_profileLoadFailed
+                    ? const Center(child: CircularProgressIndicator())
+                    : _buildProfileError(context, authService),
               ),
             ],
           );
@@ -123,6 +163,66 @@ class _ProfileScreenState extends State<ProfileScreen>
           ],
         );
       },
+    );
+  }
+
+  Widget _buildProfileError(BuildContext context, AuthService authService) {
+    final signedIn = authService.currentUser != null;
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 460),
+        margin: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.all(32),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.border),
+          boxShadow: AppTheme.cardShadow,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              signedIn ? Icons.person_off_outlined : Icons.lock_outline_rounded,
+              size: 48,
+              color: AppColors.textMuted,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              signedIn ? 'Could not load profile' : 'Please log in',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              signedIn
+                  ? 'We could not load this profile. Check your connection and try again.'
+                  : 'Sign in to view your profile.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppColors.textSecondary,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (signedIn)
+              FilledButton.icon(
+                onPressed: _loadProfile,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Try again'),
+              )
+            else
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).pushNamed('/login'),
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Go to login'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -209,8 +309,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                     if (profile.username != null)
                       Text(
                         '@${profile.username}',
-                        style: Theme.of(context).textTheme.bodyLarge
-                            ?.copyWith(color: AppColors.textMuted),
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     const SizedBox(height: 4),
                     Row(
@@ -247,8 +348,10 @@ class _ProfileScreenState extends State<ProfileScreen>
               ),
               child: Text(
                 profile.bio!,
-                style: Theme.of(context).textTheme.bodyLarge
-                    ?.copyWith(color: AppColors.textSecondary, height: 1.6),
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  color: AppColors.textSecondary,
+                  height: 1.6,
+                ),
               ),
             ),
           ],
@@ -401,6 +504,14 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildTabs(BuildContext context, bool isOwnProfile) {
+    final labels = <String>[
+      'Posts',
+      'Articles',
+      'Bookmarks',
+      if (isOwnProfile) 'Activity',
+    ];
+    final selectedIndex = _selectedTab.clamp(0, labels.length - 1);
+
     return Column(
       children: [
         // Tab bar
@@ -411,29 +522,17 @@ class _ProfileScreenState extends State<ProfileScreen>
             border: Border.all(color: AppColors.border),
             boxShadow: AppTheme.cardShadow,
           ),
-          child: TabBar(
-            controller: _tabController,
-            indicator: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AppColors.primary, width: 3),
-              ),
-            ),
-            indicatorSize: TabBarIndicatorSize.tab,
-            labelColor: AppColors.primary,
-            unselectedLabelColor: AppColors.textMuted,
-            labelStyle: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-            ),
-            unselectedLabelStyle: const TextStyle(
-              fontWeight: FontWeight.w500,
-              fontSize: 14,
-            ),
-            tabs: [
-              const Tab(text: 'Posts'),
-              const Tab(text: 'Articles'),
-              const Tab(text: 'Bookmarks'),
-              if (isOwnProfile) const Tab(text: 'Activity'),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: [
+              for (var i = 0; i < labels.length; i++)
+                Expanded(
+                  child: _ProfileTabButton(
+                    label: labels[i],
+                    selected: i == selectedIndex,
+                    onTap: () => setState(() => _selectedTab = i),
+                  ),
+                ),
             ],
           ),
         ),
@@ -441,18 +540,32 @@ class _ProfileScreenState extends State<ProfileScreen>
         // Tab content
         Container(
           constraints: const BoxConstraints(minHeight: 400),
-          child: TabBarView(
-            controller: _tabController,
-            children: [
-              _buildPostsTab(context),
-              _buildArticlesTab(context),
-              _buildBookmarksTab(context),
-              if (isOwnProfile) _buildActivityTab(context),
-            ],
-          ),
+          child: _buildSelectedTab(context, selectedIndex, isOwnProfile),
         ),
       ],
     );
+  }
+
+  Widget _buildSelectedTab(BuildContext context, int index, bool isOwnProfile) {
+    switch (index) {
+      case 0:
+        return _buildPostsTab(context);
+      case 1:
+        return _buildArticlesTab(context);
+      case 2:
+        return _buildBookmarksTab(context);
+      case 3:
+        return isOwnProfile
+            ? _buildActivityTab(context)
+            : _buildEmptyTab(
+                context,
+                icon: Icons.history_rounded,
+                title: 'Activity Feed',
+                subtitle: 'Activity will appear here',
+              );
+      default:
+        return _buildPostsTab(context);
+    }
   }
 
   Widget _buildPostsTab(BuildContext context) {
@@ -608,8 +721,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                     ),
                     Text(
                       'Bookmarked ${_formatDate(bookmark.createdAt)}',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: AppColors.textMuted),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -659,8 +773,9 @@ class _ProfileScreenState extends State<ProfileScreen>
             const SizedBox(height: 8),
             Text(
               subtitle,
-              style: Theme.of(context).textTheme.bodyLarge
-                  ?.copyWith(color: AppColors.textMuted),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: AppColors.textMuted),
               textAlign: TextAlign.center,
             ),
           ],
@@ -682,6 +797,50 @@ class _ProfileScreenState extends State<ProfileScreen>
     } else {
       return 'Just now';
     }
+  }
+}
+
+class _ProfileTabButton extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ProfileTabButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 16),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.primary.withValues(alpha: 0.05)
+              : Colors.transparent,
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? AppColors.primary : Colors.transparent,
+              width: 3,
+            ),
+          ),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: selected ? AppColors.primary : AppColors.textMuted,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 14,
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -766,8 +925,9 @@ class _StatItem extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           label,
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: AppColors.textMuted),
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
         ),
       ],
     );
@@ -832,8 +992,9 @@ class _ProfileContentCard extends StatelessWidget {
                   const Spacer(),
                   Text(
                     _formatDate(date),
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textMuted),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
                   ),
                 ],
               ),
@@ -850,8 +1011,9 @@ class _ProfileContentCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 subtitle,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: 12),
               Wrap(spacing: 16, runSpacing: 8, children: stats),
@@ -895,8 +1057,10 @@ class _MiniStat extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           value,
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(color: c, fontWeight: FontWeight.w500),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: c,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ],
     );
