@@ -3,27 +3,30 @@ import 'package:uuid/uuid.dart';
 
 /// Post categories matching the requirements
 enum PostCategory {
-  telecommunications,
-  computerNetworking,
-  wirelessCommunication,
-  satelliteCommunication,
-  opticalCommunication,
-  electronics,
-  programming,
-  mathematics,
-  physics,
-  iot,
-  engineeringProjects,
-  careerInternship;
+  telecommunications('telecommunications'),
+  computerNetworking('computer_networking'),
+  wirelessCommunication('wireless_communication'),
+  satelliteCommunication('satellite_communication'),
+  opticalCommunication('optical_communication'),
+  electronics('electronics'),
+  programming('programming'),
+  mathematics('mathematics'),
+  physics('physics'),
+  iot('iot'),
+  engineeringProjects('engineering_projects'),
+  careerInternship('career_internship');
+
+  const PostCategory(this.value);
+
+  /// Value stored in the Postgres `post_category` enum (snake_case).
+  final String value;
 
   static PostCategory fromString(String value) {
     return PostCategory.values.firstWhere(
-      (e) => e.name == value,
+      (e) => e.value == value || e.name == value,
       orElse: () => PostCategory.telecommunications,
     );
   }
-
-  String get value => name;
 
   String get displayName {
     switch (this) {
@@ -465,6 +468,10 @@ class Bookmark {
   final String? resourceId;
   final DateTime createdAt;
 
+  /// Display metadata populated by joined queries from `loadUserBookmarks`.
+  final String? title;
+  final String? articleSlug;
+
   Bookmark({
     String? id,
     required this.userId,
@@ -472,10 +479,15 @@ class Bookmark {
     this.articleId,
     this.resourceId,
     DateTime? createdAt,
+    this.title,
+    this.articleSlug,
   })  : id = id ?? const Uuid().v4(),
         createdAt = createdAt ?? DateTime.now();
 
   factory Bookmark.fromJson(Map<String, dynamic> json) {
+    final post = json['post'];
+    final article = json['article'];
+    final resource = json['resource'];
     return Bookmark(
       id: json['id'] as String,
       userId: json['user_id'] as String,
@@ -483,6 +495,12 @@ class Bookmark {
       articleId: json['article_id'] as String?,
       resourceId: json['resource_id'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
+      title: (post is Map ? post['title'] : null) as String? ??
+          (article is Map ? article['title'] : null) as String? ??
+          (resource is Map ? resource['title'] : null) as String? ??
+          json['title'] as String?,
+      articleSlug: (article is Map ? article['slug'] : null) as String? ??
+          json['slug'] as String?,
     );
   }
 

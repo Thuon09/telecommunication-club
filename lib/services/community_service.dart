@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show FileOptions, PostgrestException;
 
 import '../models/community.dart';
 import 'supabase_service.dart';
@@ -16,6 +19,13 @@ class CommunityService extends ChangeNotifier {
   List<CommunityNotification> _notifications = [];
   bool _isLoading = false;
   String? _errorMessage;
+
+  /// Bumped whenever user-owned content or bookmarks change. The profile screen
+  /// listens for this so its counts refresh after publishing or bookmarking
+  /// without requiring a full page reload.
+  int _revision = 0;
+
+  int get revision => _revision;
 
   List<Post> get posts => List.unmodifiable(_posts);
   List<Article> get articles => List.unmodifiable(_articles);
@@ -61,6 +71,7 @@ class CommunityService extends ChangeNotifier {
       _posts = (response as List)
           .map((json) => _parsePostWithCounts(json as Map<String, dynamic>))
           .toList();
+      await _applyPostBookmarks(_posts);
       notifyListeners();
     } catch (e) {
       _errorMessage = 'Failed to load posts';
@@ -84,7 +95,9 @@ class CommunityService extends ChangeNotifier {
           .eq('id', postId)
           .single();
 
-      return _parsePostWithCounts(response);
+      final post = _parsePostWithCounts(response);
+      post.isBookmarkedByCurrentUser = await _isBookmarked(postId: post.id);
+      return post;
     } catch (e) {
       debugPrint('Error loading post: $e');
       return null;
@@ -99,16 +112,79 @@ class CommunityService extends ChangeNotifier {
     post.authorAvatarUrl = json['profiles']?['avatar_url'] as String?;
     post.likeCount = (json['likes'] as List?)?.length ?? 0;
     post.commentCount = (json['comments'] as List?)?.length ?? 0;
-
-    // Check if current user liked/bookmarked
-    final currentUserId = AuthService.instance.currentUser?.id;
-    if (currentUserId != null) {
-      // This would need a separate query or we can include in select
-      post.isLikedByCurrentUser = false;
-      post.isBookmarkedByCurrentUser = false;
-    }
-
     return post;
+  }
+
+  Future<Set<String>> _bookmarkedIdsFor(
+    String column,
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return {};
+    final userId = AuthService.instance.currentUser?.id;
+    if (userId == null) return {};
+    try {
+      final response = await SupabaseService.instance.db
+          .from('bookmarks')
+          .select(column)
+          .eq('user_id', userId)
+          .inFilter(column, ids);
+      return (response as List)
+          .map((row) => (row as Map<String, dynamic>)[column] as String?)
+          .whereType<String>()
+          .toSet();
+    } catch (e) {
+      debugPrint('Error loading bookmark flags: $e');
+      return {};
+    }
+  }
+
+  Future<bool> _isBookmarked({
+    String? postId,
+    String? articleId,
+    String? resourceId,
+  }) async {
+    final userId = AuthService.instance.currentUser?.id;
+    if (userId == null) return false;
+    try {
+      var query = SupabaseService.instance.db
+          .from('bookmarks')
+          .select('id')
+          .eq('user_id', userId);
+      if (postId != null) {
+        query = query.eq('post_id', postId);
+      } else if (articleId != null) {
+        query = query.eq('article_id', articleId);
+      } else if (resourceId != null) {
+        query = query.eq('resource_id', resourceId);
+      } else {
+        return false;
+      }
+      final response = await query.maybeSingle();
+      return response != null;
+    } catch (e) {
+      debugPrint('Error checking bookmark: $e');
+      return false;
+    }
+  }
+
+  Future<void> _applyPostBookmarks(List<Post> posts) async {
+    final ids = await _bookmarkedIdsFor(
+      'post_id',
+      posts.map((post) => post.id).toList(),
+    );
+    for (final post in posts) {
+      post.isBookmarkedByCurrentUser = ids.contains(post.id);
+    }
+  }
+
+  Future<void> _applyArticleBookmarks(List<Article> articles) async {
+    final ids = await _bookmarkedIdsFor(
+      'article_id',
+      articles.map((article) => article.id).toList(),
+    );
+    for (final article in articles) {
+      article.isBookmarkedByCurrentUser = ids.contains(article.id);
+    }
   }
 
   /// Create a new post
@@ -151,6 +227,7 @@ class CommunityService extends ChangeNotifier {
 
       final newPost = _parsePostWithCounts(response);
       _posts.insert(0, newPost);
+      _revision++;
       notifyListeners();
 
       return newPost;
@@ -191,6 +268,7 @@ class CommunityService extends ChangeNotifier {
           content: content ?? _posts[index].content,
           updatedAt: DateTime.now(),
         );
+        _revision++;
         notifyListeners();
       }
       return true;
@@ -217,6 +295,7 @@ class CommunityService extends ChangeNotifier {
           ); // Only author can delete (admins handled by RLS)
 
       _posts.removeWhere((p) => p.id == postId);
+      _revision++;
       notifyListeners();
       return true;
     } catch (e) {
@@ -507,6 +586,7 @@ class CommunityService extends ChangeNotifier {
       _articles = (response as List)
           .map((json) => _parseArticleWithCounts(json as Map<String, dynamic>))
           .toList();
+      await _applyArticleBookmarks(_articles);
       notifyListeners();
     } catch (e) {
       _errorMessage = 'Failed to load articles';
@@ -550,9 +630,61 @@ class CommunityService extends ChangeNotifier {
           .eq('slug', slug)
           .single();
 
-      return _parseArticleWithCounts(response);
+      final article = _parseArticleWithCounts(response);
+      article.isBookmarkedByCurrentUser = await _isBookmarked(
+        articleId: article.id,
+      );
+      return article;
     } catch (e) {
       debugPrint('Error loading article: $e');
+      return null;
+    }
+  }
+
+  /// Upload an article cover image to the public `article-covers` bucket.
+  Future<String?> uploadArticleCover(XFile file) async {
+    final user = AuthService.instance.currentUser;
+    if (user == null || !user.canPublishArticles) {
+      _errorMessage = 'Only engineers and admins can upload article covers';
+      notifyListeners();
+      return null;
+    }
+
+    _clearError();
+    try {
+      final allowed = const {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'webp': 'image/webp',
+        'gif': 'image/gif',
+      };
+      final rawExt = (file.name.contains('.')
+              ? file.name.split('.').last
+              : file.path.split('.').last)
+          .toLowerCase();
+      final ext = allowed.containsKey(rawExt) ? rawExt : 'jpg';
+      final contentType = allowed[ext]!;
+      final bytes = await file.readAsBytes();
+      final path = '${user.id}/${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+      await SupabaseService.instance.client.storage
+          .from('article-covers')
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(
+              contentType: contentType,
+              cacheControl: '3600',
+            ),
+          );
+
+      return SupabaseService.instance.client.storage
+          .from('article-covers')
+          .getPublicUrl(path);
+    } catch (e) {
+      _errorMessage = 'Failed to upload cover image';
+      debugPrint('Error uploading article cover: $e');
       return null;
     }
   }
@@ -578,35 +710,55 @@ class CommunityService extends ChangeNotifier {
       return null;
     }
 
-    // Generate slug from title
-    final slug = _generateSlug(title);
+    _clearError();
+
+    // Generate slug from title. Retry with a suffix if another article
+    // already uses the same slug so publishing never fails on duplicates.
+    final baseSlug = _generateSlug(title);
+    var slug = baseSlug.isEmpty
+        ? 'article-${DateTime.now().millisecondsSinceEpoch}'
+        : baseSlug;
 
     try {
-      final article = Article(
-        authorId: user.id,
-        title: title,
-        slug: slug,
-        content: content,
-        category: category,
-        coverImageUrl: coverImageUrl,
-        isPublished: isPublished,
-        publishedAt: isPublished ? DateTime.now() : null,
-      );
+      for (var attempt = 0; attempt < 3; attempt++) {
+        final article = Article(
+          authorId: user.id,
+          title: title,
+          slug: slug,
+          content: content,
+          category: category,
+          coverImageUrl: coverImageUrl,
+          isPublished: isPublished,
+          publishedAt: isPublished ? DateTime.now() : null,
+        );
 
-      final response = await SupabaseService.instance.db
-          .from('articles')
-          .insert(article.toJson())
-          .select('''
-            *,
-            profiles!author_id(username, full_name, avatar_url)
-          ''')
-          .single();
+        try {
+          final response = await SupabaseService.instance.db
+              .from('articles')
+              .insert(article.toJson())
+              .select('''
+                *,
+                profiles!author_id(username, full_name, avatar_url)
+              ''')
+              .single();
 
-      final newArticle = _parseArticleWithCounts(response);
-      _articles.insert(0, newArticle);
-      notifyListeners();
+          final newArticle = _parseArticleWithCounts(response);
+          newArticle.isBookmarkedByCurrentUser = false;
+          _articles.insert(0, newArticle);
+          _revision++;
+          notifyListeners();
 
-      return newArticle;
+          return newArticle;
+        } on PostgrestException catch (e) {
+          if (e.code == '23505' && attempt < 2) {
+            slug =
+                '$baseSlug-${DateTime.now().millisecondsSinceEpoch}-${attempt + 1}';
+            continue;
+          }
+          rethrow;
+        }
+      }
+      return null;
     } catch (e) {
       _errorMessage = 'Failed to create article';
       debugPrint('Error creating article: $e');
@@ -704,6 +856,7 @@ class CommunityService extends ChangeNotifier {
       _posts = (response as List)
           .map((json) => _parsePostWithCounts(json as Map<String, dynamic>))
           .toList();
+      await _applyPostBookmarks(_posts);
       notifyListeners();
     } catch (e) {
       _errorMessage = 'Failed to load user posts';
@@ -735,6 +888,7 @@ class CommunityService extends ChangeNotifier {
       _articles = (response as List)
           .map((json) => _parseArticleWithCounts(json as Map<String, dynamic>))
           .toList();
+      await _applyArticleBookmarks(_articles);
       notifyListeners();
     } catch (e) {
       _errorMessage = 'Failed to load user articles';
@@ -791,6 +945,13 @@ class CommunityService extends ChangeNotifier {
             .from('bookmarks')
             .delete()
             .eq('id', existingId);
+        _setBookmarkFlag(
+          postId: postId,
+          articleId: articleId,
+          value: false,
+        );
+        _revision++;
+        notifyListeners();
         return false; // Removed
       } else {
         await SupabaseService.instance.db.from('bookmarks').insert({
@@ -799,6 +960,13 @@ class CommunityService extends ChangeNotifier {
           'article_id': articleId,
           'resource_id': resourceId,
         });
+        _setBookmarkFlag(
+          postId: postId,
+          articleId: articleId,
+          value: true,
+        );
+        _revision++;
+        notifyListeners();
         return true; // Added
       }
     } catch (e) {
@@ -807,7 +975,25 @@ class CommunityService extends ChangeNotifier {
     }
   }
 
-  /// Load user bookmarks
+  void _setBookmarkFlag({
+    String? postId,
+    String? articleId,
+    required bool value,
+  }) {
+    if (postId != null) {
+      final index = _posts.indexWhere((post) => post.id == postId);
+      if (index != -1) {
+        _posts[index].isBookmarkedByCurrentUser = value;
+      }
+    } else if (articleId != null) {
+      final index = _articles.indexWhere((article) => article.id == articleId);
+      if (index != -1) {
+        _articles[index].isBookmarkedByCurrentUser = value;
+      }
+    }
+  }
+
+  /// Load user bookmarks with the title (and article slug) of the saved item.
   Future<List<Bookmark>> loadUserBookmarks() async {
     if (!AuthService.instance.isAuthenticated) return [];
 
@@ -816,7 +1002,12 @@ class CommunityService extends ChangeNotifier {
     try {
       final response = await SupabaseService.instance.db
           .from('bookmarks')
-          .select()
+          .select('''
+            *,
+            post:posts!post_id(id, title),
+            article:articles!article_id(id, title, slug),
+            resource:resources!resource_id(id, title)
+          ''')
           .eq('user_id', userId)
           .order('created_at', ascending: false);
 

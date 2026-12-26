@@ -40,7 +40,10 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
 
   Future<void> _loadArticle() async {
     final communityService = context.read<CommunityService>();
-    _article = await communityService.loadArticle(widget.slug);
+    final loaded = await communityService.loadArticle(widget.slug);
+    if (loaded != null) {
+      _article = loaded;
+    }
     if (mounted) setState(() {});
   }
 
@@ -383,11 +386,13 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                           : Icons.bookmark_outlined,
                       label: 'Save',
                       isActive: _article!.isBookmarkedByCurrentUser ?? false,
-                      onTap: () =>
-                          context.read<CommunityService>().toggleBookmark(
-                            userId: authService.currentUser!.id,
-                            articleId: _article!.id,
-                          ),
+                      onTap: () async {
+                        await context.read<CommunityService>().toggleBookmark(
+                          userId: authService.currentUser!.id,
+                          articleId: _article!.id,
+                        );
+                        await _loadArticle();
+                      },
                     ),
                     const Spacer(),
                     if (authService.currentUser?.id == article.authorId) ...[

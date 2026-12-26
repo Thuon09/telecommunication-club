@@ -39,8 +39,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
   Future<void> _loadPost() async {
     final communityService = context.read<CommunityService>();
-    _post = await communityService.loadPost(widget.postId);
-    if (_post != null) {
+    final loaded = await communityService.loadPost(widget.postId);
+    if (loaded != null) {
+      _post = loaded;
       await communityService.loadComments(widget.postId);
     }
     if (mounted) setState(() {});
@@ -285,10 +286,13 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                     : Icons.bookmark_outline_rounded,
                 label: 'Save',
                 isActive: post.isBookmarkedByCurrentUser ?? false,
-                onTap: () => context.read<CommunityService>().toggleBookmark(
-                  userId: authService.currentUser!.id,
-                  postId: post.id,
-                ),
+                onTap: () async {
+                  await context.read<CommunityService>().toggleBookmark(
+                    userId: authService.currentUser!.id,
+                    postId: post.id,
+                  );
+                  await _loadPost();
+                },
               ),
               const Spacer(),
               if (authService.currentUser?.id == post.authorId) ...[

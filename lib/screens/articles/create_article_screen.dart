@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
@@ -234,11 +235,17 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
               child: _coverImageFile != null
                   ? ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: Image.file(
-                        File(_coverImageFile!.path),
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                      ),
+                      child: kIsWeb
+                          ? Image.network(
+                              _coverImageFile!.path,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                            )
+                          : Image.file(
+                              File(_coverImageFile!.path),
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                            ),
                     )
                   : _coverImageUrl != null
                       ? ClipRRect(
@@ -586,7 +593,6 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
 
     if (picked != null) {
       setState(() => _coverImageFile = picked);
-      // TODO: Upload to Supabase Storage and get URL
     }
   }
 
@@ -597,11 +603,31 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
 
     try {
       final communityService = context.read<CommunityService>();
+      var coverImageUrl = _coverImageUrl;
+      if (_coverImageFile != null) {
+        coverImageUrl = await communityService.uploadArticleCover(
+          _coverImageFile!,
+        );
+        if (coverImageUrl == null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  communityService.errorMessage ?? 'Failed to upload cover image',
+                ),
+                backgroundColor: AppColors.danger,
+              ),
+            );
+          }
+          return;
+        }
+      }
+
       final article = await communityService.createArticle(
         title: _titleController.text.trim(),
         content: _contentController.text.trim(),
         category: _selectedCategory,
-        coverImageUrl: _coverImageUrl,
+        coverImageUrl: coverImageUrl,
         isPublished: publish,
       );
 

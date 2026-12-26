@@ -27,6 +27,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _selectedTab = 0;
   bool _isLoadingProfile = true;
   bool _profileLoadFailed = false;
+  CommunityService? _communityService;
+  int _seenRevision = -1;
 
   @override
   void initState() {
@@ -34,6 +36,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadProfile();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final service = context.read<CommunityService>();
+    if (!identical(service, _communityService)) {
+      _communityService?.removeListener(_onCommunityChanged);
+      _communityService = service;
+      _seenRevision = service.revision;
+      service.addListener(_onCommunityChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _communityService?.removeListener(_onCommunityChanged);
+    super.dispose();
+  }
+
+  void _onCommunityChanged() {
+    final service = _communityService;
+    if (service == null || service.revision == _seenRevision) return;
+    _seenRevision = service.revision;
+    if (!mounted) return;
+    final authService = context.read<AuthService>();
+    final targetUserId = widget.userId ?? authService.currentUser?.id;
+    if (targetUserId == null || targetUserId != authService.currentUser?.id) {
+      return;
+    }
+    _loadProfile();
   }
 
   Future<void> _loadProfile() async {
@@ -678,6 +711,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final bookmark = _bookmarks[index];
+        final typeLabel = bookmark.postId != null
+            ? 'Post'
+            : bookmark.articleId != null
+            ? 'Article'
+            : 'Resource';
+        final title = (bookmark.title?.trim().isNotEmpty ?? false)
+            ? bookmark.title!.trim()
+            : 'Untitled $typeLabel';
+        final route = _bookmarkRoute(bookmark);
         return Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -709,18 +751,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      bookmark.postId != null
-                          ? 'Post'
-                          : bookmark.articleId != null
-                          ? 'Article'
-                          : 'Resource',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w700,
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
-                      'Bookmarked ${_formatDate(bookmark.createdAt)}',
+                      '$typeLabel · Bookmarked ${_formatDate(bookmark.createdAt)}',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: AppColors.textMuted,
                       ),
@@ -729,9 +770,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               TextButton(
-                onPressed: () {
-                  // Navigate to bookmarked content
-                },
+                onPressed: route == null
+                    ? null
+                    : () => Navigator.of(context).pushNamed(route),
                 child: const Text('View'),
               ),
             ],
@@ -739,6 +780,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
         );
       },
     );
+  }
+
+  String? _bookmarkRoute(Bookmark bookmark) {
+    if (bookmark.postId != null) {
+      return '/post/${bookmark.postId}';
+    }
+    if (bookmark.articleId != null && bookmark.articleSlug != null) {
+      return '/article/${bookmark.articleSlug}';
+    }
+    if (bookmark.resourceId != null) {
+      return '/resources';
+    }
+    return null;
   }
 
   Widget _buildActivityTab(BuildContext context) {
