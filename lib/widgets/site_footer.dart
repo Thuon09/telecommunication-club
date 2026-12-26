@@ -6,14 +6,27 @@ import '../utils/navigation.dart';
 import 'backgrounds.dart';
 import 'responsive.dart';
 
+const String _ownerName = 'PHOEURN Sithuon';
+const String _contactPhoneDisplay = '088 315 2641';
+const String _contactPhoneUrl = 'tel:+855883152641';
+const String _contactTelegramUrl = 'https://t.me/+855883152641';
+const String _contactEmail = 'phoeurnsithuon@gmail.com';
+const String _contactLinkedInUrl =
+    'https://www.linkedin.com/in/phoeurn-sithuon-5a7941273/';
+const String _contactGitHubUrl = 'https://github.com/Thuon09';
+
+Future<void> _openLink(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return;
+  try {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    // Ignore failures when no external handler is available.
+  }
+}
+
 class SiteFooter extends StatelessWidget {
   const SiteFooter({super.key});
-
-  void _openEmail() {
-    launchUrl(
-      Uri(scheme: 'mailto', path: 'hello@telecomclub.org'),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,10 +44,7 @@ class SiteFooter extends StatelessWidget {
           const Positioned.fill(
             child: IgnorePointer(
               child: CustomPaint(
-                painter: GridPainter(
-                  color: Color(0x08FFFFFF),
-                  spacing: 56,
-                ),
+                painter: GridPainter(color: Color(0x08FFFFFF), spacing: 56),
               ),
             ),
           ),
@@ -60,28 +70,25 @@ class SiteFooter extends StatelessWidget {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _BrandBlock(onEmail: _openEmail),
+                          const _BrandBlock(),
                           const SizedBox(height: 40),
                           const _LinkGroups(isNarrow: true),
                           const SizedBox(height: 40),
-                          _ContactBlock(onEmail: _openEmail),
+                          const _ContactBlock(),
                         ],
                       );
                     }
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          flex: 4,
-                          child: _BrandBlock(onEmail: _openEmail),
-                        ),
+                        const Expanded(flex: 4, child: _BrandBlock()),
                         const SizedBox(width: 40),
-                        const Expanded(flex: 5, child: _LinkGroups(isNarrow: false)),
-                        const SizedBox(width: 48),
-                        Expanded(
-                          flex: 4,
-                          child: _ContactBlock(onEmail: _openEmail),
+                        const Expanded(
+                          flex: 5,
+                          child: _LinkGroups(isNarrow: false),
                         ),
+                        const SizedBox(width: 48),
+                        const Expanded(flex: 4, child: _ContactBlock()),
                       ],
                     );
                   },
@@ -100,9 +107,7 @@ class SiteFooter extends StatelessWidget {
 }
 
 class _BrandBlock extends StatelessWidget {
-  const _BrandBlock({required this.onEmail});
-
-  final VoidCallback onEmail;
+  const _BrandBlock();
 
   @override
   Widget build(BuildContext context) {
@@ -144,30 +149,29 @@ class _BrandBlock extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 22),
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
           children: [
             _SocialButton(
               icon: Icons.mail_outline_rounded,
-              tooltip: 'Email the club',
-              onTap: onEmail,
+              tooltip: 'Email PHOEURN Sithuon',
+              onTap: () => _openLink('mailto:$_contactEmail'),
             ),
-            const SizedBox(width: 10),
             _SocialButton(
               icon: Icons.work_outline_rounded,
               tooltip: 'LinkedIn',
-              onTap: () => showComingSoon(context, 'LinkedIn'),
+              onTap: () => _openLink(_contactLinkedInUrl),
             ),
-            const SizedBox(width: 10),
             _SocialButton(
-              icon: Icons.play_circle_outline_rounded,
-              tooltip: 'YouTube',
-              onTap: () => showComingSoon(context, 'YouTube'),
+              icon: Icons.send_rounded,
+              tooltip: 'Telegram',
+              onTap: () => _openLink(_contactTelegramUrl),
             ),
-            const SizedBox(width: 10),
             _SocialButton(
               icon: Icons.code_rounded,
               tooltip: 'GitHub',
-              onTap: () => showComingSoon(context, 'GitHub'),
+              onTap: () => _openLink(_contactGitHubUrl),
             ),
           ],
         ),
@@ -313,9 +317,7 @@ class _FooterLinkTileState extends State<_FooterLinkTile> {
 }
 
 class _ContactBlock extends StatelessWidget {
-  const _ContactBlock({required this.onEmail});
-
-  final VoidCallback onEmail;
+  const _ContactBlock();
 
   @override
   Widget build(BuildContext context) {
@@ -331,17 +333,48 @@ class _ContactBlock extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          'Have a question about a subject, or a PDF or slide deck to share? Get in touch, or open a subject page to upload study materials if you are an engineer or admin.',
+          'Have a question about a subject, or a PDF or slide deck to share? Contact PHOEURN Sithuon directly, or open a subject page to upload study materials if you are an engineer or admin.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Colors.white.withValues(alpha: 0.62),
             height: 1.65,
           ),
         ),
         const SizedBox(height: 16),
+        _ContactLink(
+          icon: Icons.phone_outlined,
+          label: 'Phone',
+          value: _contactPhoneDisplay,
+          url: _contactPhoneUrl,
+        ),
+        _ContactLink(
+          icon: Icons.send_outlined,
+          label: 'Telegram',
+          value: _ownerName,
+          url: _contactTelegramUrl,
+        ),
+        _ContactLink(
+          icon: Icons.mail_outline_rounded,
+          label: 'Email',
+          value: _contactEmail,
+          url: 'mailto:$_contactEmail',
+        ),
+        _ContactLink(
+          icon: Icons.work_outline_rounded,
+          label: 'LinkedIn',
+          value: _ownerName,
+          url: _contactLinkedInUrl,
+        ),
+        _ContactLink(
+          icon: Icons.code_rounded,
+          label: 'GitHub',
+          value: 'Thuon09',
+          url: _contactGitHubUrl,
+        ),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
-          onPressed: onEmail,
+          onPressed: () => _openLink('mailto:$_contactEmail'),
           icon: const Icon(Icons.mail_outline_rounded, size: 17),
-          label: const Text('Email the club'),
+          label: const Text('Email PHOEURN Sithuon'),
           style: OutlinedButton.styleFrom(
             foregroundColor: Colors.white,
             side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
@@ -350,6 +383,95 @@ class _ContactBlock extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ContactLink extends StatefulWidget {
+  const _ContactLink({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.url,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String url;
+
+  @override
+  State<_ContactLink> createState() => _ContactLinkState();
+}
+
+class _ContactLinkState extends State<_ContactLink> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 9),
+      child: Tooltip(
+        message: 'Open ${widget.label}',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openLink(widget.url),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: _hovered ? 0.11 : 0.05),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: _hovered ? 0.28 : 0.12),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(widget.icon, size: 16, color: AppColors.accentSoft),
+                  const SizedBox(width: 9),
+                  Text(
+                    '${widget.label}: ',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.55),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _hovered
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.85),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                        decorationColor: Colors.white.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.open_in_new_rounded,
+                    size: 13,
+                    color: Colors.white.withValues(
+                      alpha: _hovered ? 0.85 : 0.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -370,7 +492,10 @@ class _LegalBar extends StatelessWidget {
           spacing: 20,
           runSpacing: 8,
           children: [
-            _LegalLink('Privacy', () => showComingSoon(context, 'Privacy policy')),
+            _LegalLink(
+              'Privacy',
+              () => showComingSoon(context, 'Privacy policy'),
+            ),
             _LegalLink('Terms', () => showComingSoon(context, 'Terms of use')),
             _LegalLink(
               'Code of conduct',
