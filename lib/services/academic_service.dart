@@ -11,16 +11,6 @@ import 'supabase_service.dart';
  * - Provide hierarchical navigation (year → semester → subject → chapter → lesson)
  * - Admin CRUD operations for managing curriculum content
  * - Error handling and loading state management
- *
- * Data Flow:
- * Supabase DB → Service Model (AcademicYear/Semester/Subject/Chapter/Lesson) → Widget UI
- *
- * Key Features:
- * - All data fetched dynamically from Supabase (not hardcoded)
- * - Row Level Security enforced via backend policies
- * - Admin can add/edit/delete years, semesters, subjects, chapters, lessons
- * - Students can browse and read through the full hierarchy
- * - Loading and error states for robust UI
  */
 class AcademicService extends ChangeNotifier {
   /// Private constructor enforced via singleton pattern
@@ -50,6 +40,10 @@ class AcademicService extends ChangeNotifier {
   /// List of all active lessons (filtered by current chapter selection)
   List<Lesson> _lessons = [];
 
+  /// Full admin curriculum tree (includes inactive rows) used by the admin
+  /// dashboard to manage every level of the hierarchy.
+  List<CurriculumYear> _adminTree = [];
+
   /// Current loading state - shows spinner/placeholder during data fetches
   bool _isLoading = false;
 
@@ -77,6 +71,9 @@ class AcademicService extends ChangeNotifier {
   /// Returns unmodifiable list of all active lessons
   List<Lesson> get lessons => List.unmodifiable(_lessons);
 
+  /// Full curriculum tree for the admin dashboard.
+  List<CurriculumYear> get adminTree => List.unmodifiable(_adminTree);
+
   /// True if any data is currently being fetched from Supabase
   bool get isLoading => _isLoading;
 
@@ -86,10 +83,6 @@ class AcademicService extends ChangeNotifier {
   // ===== DATA LOADING METHODS =====
 
   /// Load every active subject with its parent semester and academic year.
-  ///
-  /// This powers the real course catalogue (Courses page + home page), so the
-  /// website shows the same subjects that are stored in Supabase instead of
-  /// hardcoded sample courses.
   Future<void> loadCatalogue() async {
     _setLoading(true);
     _clearError();
@@ -135,57 +128,38 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Load all active academic years from Supabase.
-   *
-   * Fetches years where is_active = true, sorted by display_order.
-   * Updates internal _years state and notifies listeners (UI rebuild).
-   *
-   * Typical usage: Call on app startup or when user navigates to learning dashboard.
-   */
+  /// Load all active academic years from Supabase.
   Future<void> loadYears() async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Query Supabase: select from academic_years where active, order by display
       final response = await SupabaseService.instance.db
           .from('academic_years')
           .select()
           .eq('is_active', true)
           .order('display_order');
 
-      // Convert JSON response to AcademicYear model objects
       _years = (response as List)
           .map((json) => AcademicYear.fromJson(json as Map<String, dynamic>))
-          .toList();
+          .toList()
+        ..sort((a, b) => a.yearNumber.compareTo(b.yearNumber));
 
-      notifyListeners(); // Trigger UI rebuild with new data
+      notifyListeners();
     } catch (e) {
-      // Log error and set user-friendly message
       _errorMessage = 'Failed to load academic years';
       debugPrint('Error loading years: $e');
     } finally {
-      _setLoading(false); // Always clear loading state
+      _setLoading(false);
     }
   }
 
-  /**
-   * Load all active semesters for a specific academic year.
-   *
-   * @param academicYearId UUID of the parent academic year
-   * Fetches semesters where academic_year_id matches and is_active = true,
-   * sorted by semester_number (1 then 2).
-   *
-   * Typical usage: Call after loadYears() when user selects a year,
-   * then display semester navigation buttons.
-   */
+  /// Load all active semesters for a specific academic year.
   Future<void> loadSemesters(String academicYearId) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Query Supabase: select from semesters matching year, filter active, order by number
       final response = await SupabaseService.instance.db
           .from('semesters')
           .select()
@@ -206,22 +180,12 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Load all active subjects for a specific semester.
-   *
-   * @param semesterId UUID of the parent semester
-   * Fetches subjects where semester_id matches and is_active = true,
-   * sorted by display_order.
-   *
-   * Typical usage: Call after loadSemesters() when user selects a semester,
-   * then display subject list grid or list.
-   */
+  /// Load all active subjects for a specific semester.
   Future<void> loadSubjects(String semesterId) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Query Supabase: select from subjects matching semester, filter active, order
       final response = await SupabaseService.instance.db
           .from('subjects')
           .select()
@@ -242,22 +206,12 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Load all active chapters for a specific subject.
-   *
-   * @param subjectId UUID of the parent subject
-   * Fetches chapters where subject_id matches and is_active = true,
-   * sorted by chapter_number.
-   *
-   * Typical usage: Call after loadSubjects() when user selects a subject,
-   * then display chapter navigation or list.
-   */
+  /// Load all active chapters for a specific subject.
   Future<void> loadChapters(String subjectId) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Query Supabase: select from chapters matching subject, filter active, order
       final response = await SupabaseService.instance.db
           .from('chapters')
           .select()
@@ -278,22 +232,12 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Load all active lessons for a specific chapter.
-   *
-   * @param chapterId UUID of the parent chapter
-   * Fetches lessons where chapter_id matches and is_active = true,
-   * sorted by lesson_number.
-   *
-   * Typical usage: Call after loadChapters() when user selects a chapter,
-   * then display the lesson reading interface.
-   */
+  /// Load all active lessons for a specific chapter.
   Future<void> loadLessons(String chapterId) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Query Supabase: select from lessons matching chapter, filter active, order
       final response = await SupabaseService.instance.db
           .from('lessons')
           .select()
@@ -314,15 +258,43 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Get a single academic year by its UUID ID.
-   *
-   * Fetches one year record from Supabase using primary key lookup.
-   * Uses .single() to ensure exactly one result, throws if 0 or >1 found.
-   *
-   * @param id UUID string of the academic year to retrieve
-   * @return AcademicYear? The year object, or null if not found
-   */
+  /// Load the complete curriculum hierarchy (including inactive rows) for the
+  /// admin dashboard. Every level is embedded in a single nested query.
+  Future<void> loadAdminTree() async {
+    _setLoading(true);
+    _clearError();
+
+    try {
+      final response = await SupabaseService.instance.db
+          .from('academic_years')
+          .select('*, semesters(*, subjects(*, chapters(*, lessons(*))))');
+
+      final tree = (response as List)
+          .whereType<Map>()
+          .map(
+            (json) =>
+                CurriculumYear.fromJson(Map<String, dynamic>.from(json)),
+          )
+          .toList()
+        ..sort((a, b) {
+          final number = a.year.yearNumber.compareTo(b.year.yearNumber);
+          if (number != 0) return number;
+          return a.year.displayOrder.compareTo(b.year.displayOrder);
+        });
+
+      _adminTree = tree;
+      _years = tree.map((node) => node.year).toList();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Failed to load the curriculum hierarchy';
+      debugPrint('Error loading curriculum tree: $e');
+      notifyListeners();
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  /// Get a single academic year by its UUID ID.
   Future<AcademicYear?> getYear(String id) async {
     try {
       final response = await SupabaseService.instance.db
@@ -338,12 +310,7 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Get a single semester by its UUID ID.
-   *
-   * @param id UUID string of the semester to retrieve
-   * @return Semester? The semester object, or null if not found
-   */
+  /// Get a single semester by its UUID ID.
   Future<Semester?> getSemester(String id) async {
     try {
       final response = await SupabaseService.instance.db
@@ -359,12 +326,7 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Get a single subject by its UUID ID.
-   *
-   * @param id UUID string of the subject to retrieve
-   * @return Subject? The subject object, or null if not found
-   */
+  /// Get a single subject by its UUID ID.
   Future<Subject?> getSubject(String id) async {
     try {
       final response = await SupabaseService.instance.db
@@ -380,12 +342,7 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Get a single chapter by its UUID ID.
-   *
-   * @param id UUID string of the chapter to retrieve
-   * @return Chapter? The chapter object, or null if not found
-   */
+  /// Get a single chapter by its UUID ID.
   Future<Chapter?> getChapter(String id) async {
     try {
       final response = await SupabaseService.instance.db
@@ -401,12 +358,7 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Get a single lesson by its UUID ID.
-   *
-   * @param id UUID string of the lesson to retrieve
-   * @return Lesson? The lesson object, or null if not found
-   */
+  /// Get a single lesson by its UUID ID.
   Future<Lesson?> getLesson(String id) async {
     try {
       final response = await SupabaseService.instance.db
@@ -422,40 +374,15 @@ class AcademicService extends ChangeNotifier {
     }
   }
 
-  /**
-   * Get a subject with its full hierarchy embedded.
-   *
-   * This method fetches the subject and ALL its nested data:
-   * - The subject details
-   * - All chapters belonging to this subject
-   * - All lessons within each chapter (embedded via 'lessons(*)')
-   *
-   * Useful for displaying a subject's complete curriculum on one page.
-   *
-   * @param subjectId UUID string of the subject to retrieve full hierarchy for
-   * @return Map<String, dynamic>? Contains 'subject' and 'chapters' keys,
-   *         or null if subject not found
-   *
-   * Example result structure:
-   * {
-   *   'subject': { Subject model ... },
-   *   'chapters': [
-   *     { Chapter model with embedded lessons ... },
-   *     { Chapter model with embedded lessons ... },
-   *   ]
-   * }
-   */
+  /// Get a subject with its full hierarchy embedded.
   Future<Map<String, dynamic>?> getSubjectHierarchy(String subjectId) async {
     try {
-      // First get the subject basic info
       final subject = await getSubject(subjectId);
       if (subject == null) return null;
 
-      // Then get chapters with ALL lessons embedded inside each chapter
-      // The '*, lessons(*)' syntax tells Supabase to expand the lessons relationship
       final chaptersResponse = await SupabaseService.instance.db
           .from('chapters')
-          .select('*, lessons(*)') // Expand lessons within each chapter
+          .select('*, lessons(*)')
           .eq('subject_id', subjectId)
           .eq('is_active', true)
           .order('chapter_number');
@@ -472,497 +399,462 @@ class AcademicService extends ChangeNotifier {
 
   // ===== ADMIN CRUD METHODS =====
 
-  /**
-   * Create a new academic year (Admin only).
-   *
-   * @param title Human-readable title, e.g. "YEAR 1 – FOUNDATION STUDIES"
-   * @param description Optional description of the year's focus
-   * @return AcademicYear? The created year object, or null if failed
-   *
-   * Admin must have role='admin' in their profile for this to succeed.
-   * The year is inserted with is_active=true by default.
-   */
-  Future<AcademicYear?> createYear(String title, [String description = '']) async {
+  /// Create a new academic year.
+  Future<AcademicYear?> createYear({
+    required int yearNumber,
+    required String title,
+    String description = '',
+    int? displayOrder,
+  }) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Insert new year into Supabase with provided title/description, is_active=true
       final response = await SupabaseService.instance.db
           .from('academic_years')
-          .insert({'title': title, 'description': description, 'is_active': true})
+          .insert({
+            'year_number': yearNumber,
+            'title': title.trim(),
+            'description': description.trim(),
+            'is_active': true,
+            'display_order': displayOrder ?? yearNumber,
+          })
           .select()
           .single();
 
       final newYear = AcademicYear.fromJson(response);
-      _years.add(newYear); // Add to local state for immediate UI update
+      _years = [..._years.where((y) => y.id != newYear.id), newYear]
+        ..sort((a, b) => a.yearNumber.compareTo(b.yearNumber));
       notifyListeners();
       return newYear;
     } catch (e) {
-      _errorMessage = 'Failed to create academic year';
+      _errorMessage = _describeFailure('Failed to create academic year', e);
       debugPrint('Error creating year: $e');
+      notifyListeners();
       return null;
     } finally {
       _setLoading(false);
     }
   }
 
-  /**
-   * Update an existing academic year (Admin only).
-   *
-   * @param year The AcademicYear object with updated fields
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Updates both the Supabase database record and the local _years state.
-   * Uses year.toJson() to convert model to database-compatible map.
-   */
+  /// Update an existing academic year.
   Future<bool> updateYear(AcademicYear year) async {
+    _clearError();
     try {
-      // Update the record in Supabase database
-      await SupabaseService.instance.db
+      final response = await SupabaseService.instance.db
           .from('academic_years')
-          .update(year.toJson())
-          .eq('id', year.id);
+          .update(_updatePayload(year.toJson()))
+          .eq('id', year.id)
+          .select()
+          .single();
 
-      // Update the local state - find and replace the year with same ID
-      final index = _years.indexWhere((y) => y.id == year.id);
+      final updated = AcademicYear.fromJson(response);
+      final index = _years.indexWhere((y) => y.id == updated.id);
       if (index != -1) {
-        _years[index] = year;
-        notifyListeners(); // Notify UI of the change
+        _years[index] = updated;
+        _years.sort((a, b) => a.yearNumber.compareTo(b.yearNumber));
       }
+      notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to update academic year';
+      _errorMessage = _describeFailure('Failed to update academic year', e);
       debugPrint('Error updating year: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Delete an academic year (Admin only).
-   *
-   * @param id UUID string of the year to delete
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Also cascades to delete associated semesters, subjects, chapters, and lessons
-   * due to Supabase ON DELETE CASCADE foreign key relationships defined in schema.
-   */
+  /// Delete an academic year and all of its children (ON DELETE CASCADE).
   Future<bool> deleteYear(String id) async {
+    _clearError();
     try {
-      // Delete from Supabase - cascading deletes handle child records via DB schema
       await SupabaseService.instance.db
           .from('academic_years')
           .delete()
           .eq('id', id);
 
-      // Remove from local state
       _years.removeWhere((y) => y.id == id);
+      _adminTree.removeWhere((node) => node.year.id == id);
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to delete academic year';
+      _errorMessage = _describeFailure('Failed to delete academic year', e);
       debugPrint('Error deleting year: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Create a new semester within an academic year (Admin only).
-   *
-   * @param semester The Semester object to create (must have academicYearId set)
-   * @return Semester? The created semester object, or null if failed
-   *
-   * The semester is inserted with all its fields including the academic_year_id
-   * foreign key linking it to the parent year.
-   */
+  /// Create a new semester within an academic year.
   Future<Semester?> createSemester(Semester semester) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Insert semester with all fields including the foreign key
       final response = await SupabaseService.instance.db
           .from('semesters')
-          .insert(semester.toJson())
+          .insert(_insertPayload(semester.toJson(), includeId: true))
           .select()
           .single();
 
       final newSemester = Semester.fromJson(response);
-      _semesters.add(newSemester);
+      _semesters = [
+        ..._semesters.where((s) => s.id != newSemester.id),
+        newSemester,
+      ]..sort((a, b) => a.semesterNumber.compareTo(b.semesterNumber));
       notifyListeners();
       return newSemester;
     } catch (e) {
-      _errorMessage = 'Failed to create semester';
+      _errorMessage = _describeFailure('Failed to create semester', e);
       debugPrint('Error creating semester: $e');
+      notifyListeners();
       return null;
     } finally {
       _setLoading(false);
     }
   }
 
-  /**
-   * Update an existing semester (Admin only).
-   *
-   * @param semester The Semester object with updated fields
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Updates both Supabase database record and local _semesters state.
-   */
+  /// Update an existing semester.
   Future<bool> updateSemester(Semester semester) async {
+    _clearError();
     try {
-      // Update database record
-      await SupabaseService.instance.db
+      final response = await SupabaseService.instance.db
           .from('semesters')
-          .update(semester.toJson())
-          .eq('id', semester.id);
+          .update(_updatePayload(semester.toJson()))
+          .eq('id', semester.id)
+          .select()
+          .single();
 
-      // Update local state
-      final index = _semesters.indexWhere((s) => s.id == semester.id);
+      final updated = Semester.fromJson(response);
+      final index = _semesters.indexWhere((s) => s.id == updated.id);
       if (index != -1) {
-        _semesters[index] = semester;
-        notifyListeners();
+        _semesters[index] = updated;
+        _semesters.sort(
+          (a, b) => a.semesterNumber.compareTo(b.semesterNumber),
+        );
       }
+      notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to update semester';
+      _errorMessage = _describeFailure('Failed to update semester', e);
       debugPrint('Error updating semester: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Delete an existing semester (Admin only).
-   *
-   * @param id UUID string of the semester to delete
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Cascading delete via Supabase foreign key relationships will remove
-   * associated subjects, chapters, and lessons.
-   */
+  /// Delete an existing semester.
   Future<bool> deleteSemester(String id) async {
+    _clearError();
     try {
-      // Delete from Supabase - cascading handles child records
       await SupabaseService.instance.db
           .from('semesters')
           .delete()
           .eq('id', id);
 
-      // Remove from local state
       _semesters.removeWhere((s) => s.id == id);
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to delete semester';
+      _errorMessage = _describeFailure('Failed to delete semester', e);
       debugPrint('Error deleting semester: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Create a new subject within a semester (Admin only).
-   *
-   * @param subject The Subject object to create (must have semesterId set)
-   * @return Subject? The created subject object, or null if failed
-   *
-   * The subject is inserted with all fields including the semester_id
-   * foreign key linking it to the parent semester.
-   */
+  /// Create a new subject within a semester.
   Future<Subject?> createSubject(Subject subject) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Insert subject with all fields including the foreign key
       final response = await SupabaseService.instance.db
           .from('subjects')
-          .insert(subject.toJson())
+          .insert(_insertPayload(subject.toJson(), includeId: true))
           .select()
           .single();
 
       final newSubject = Subject.fromJson(response);
-      _subjects.add(newSubject);
+      _subjects = [
+        ..._subjects.where((s) => s.id != newSubject.id),
+        newSubject,
+      ]..sort((a, b) {
+          final order = a.displayOrder.compareTo(b.displayOrder);
+          if (order != 0) return order;
+          return a.title.compareTo(b.title);
+        });
       notifyListeners();
       return newSubject;
     } catch (e) {
-      _errorMessage = 'Failed to create subject';
+      _errorMessage = _describeFailure('Failed to create subject', e);
       debugPrint('Error creating subject: $e');
+      notifyListeners();
       return null;
     } finally {
       _setLoading(false);
     }
   }
 
-  /**
-   * Update an existing subject (Admin only).
-   *
-   * @param subject The Subject object with updated fields
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Updates both Supabase database and local _subjects state.
-   */
+  /// Update an existing subject.
   Future<bool> updateSubject(Subject subject) async {
+    _clearError();
     try {
-      // Update database record
-      await SupabaseService.instance.db
+      final response = await SupabaseService.instance.db
           .from('subjects')
-          .update(subject.toJson())
-          .eq('id', subject.id);
+          .update(_updatePayload(subject.toJson()))
+          .eq('id', subject.id)
+          .select()
+          .single();
 
-      // Update local state
-      final index = _subjects.indexWhere((s) => s.id == subject.id);
+      final updated = Subject.fromJson(response);
+      final index = _subjects.indexWhere((s) => s.id == updated.id);
       if (index != -1) {
-        _subjects[index] = subject;
-        notifyListeners();
+        _subjects[index] = updated;
+        _subjects.sort((a, b) {
+          final order = a.displayOrder.compareTo(b.displayOrder);
+          if (order != 0) return order;
+          return a.title.compareTo(b.title);
+        });
       }
+      notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to update subject';
+      _errorMessage = _describeFailure('Failed to update subject', e);
       debugPrint('Error updating subject: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Delete an existing subject (Admin only).
-   *
-   * @param id UUID string of the subject to delete
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Cascading delete via Supabase foreign key relationships will remove
-   * associated chapters and lessons.
-   */
+  /// Delete an existing subject.
   Future<bool> deleteSubject(String id) async {
+    _clearError();
     try {
-      // Delete from Supabase - cascading handles child records
       await SupabaseService.instance.db
           .from('subjects')
           .delete()
           .eq('id', id);
 
-      // Remove from local state
       _subjects.removeWhere((s) => s.id == id);
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to delete subject';
+      _errorMessage = _describeFailure('Failed to delete subject', e);
       debugPrint('Error deleting subject: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Create a new chapter within a subject (Admin only).
-   *
-   * @param chapter The Chapter object to create (must have subjectId set)
-   * @return Chapter? The created chapter object, or null if failed
-   *
-   * The chapter is inserted with all fields including the subject_id
-   * foreign key linking it to the parent subject.
-   */
+  /// Create a new chapter within a subject.
   Future<Chapter?> createChapter(Chapter chapter) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Insert chapter with all fields including the foreign key
       final response = await SupabaseService.instance.db
           .from('chapters')
-          .insert(chapter.toJson())
+          .insert(_insertPayload(chapter.toJson(), includeId: true))
           .select()
           .single();
 
       final newChapter = Chapter.fromJson(response);
-      _chapters.add(newChapter);
+      _chapters = [
+        ..._chapters.where((c) => c.id != newChapter.id),
+        newChapter,
+      ]..sort((a, b) => a.chapterNumber.compareTo(b.chapterNumber));
       notifyListeners();
       return newChapter;
     } catch (e) {
-      _errorMessage = 'Failed to create chapter';
+      _errorMessage = _describeFailure('Failed to create chapter', e);
       debugPrint('Error creating chapter: $e');
+      notifyListeners();
       return null;
     } finally {
       _setLoading(false);
     }
   }
 
-  /**
-   * Update an existing chapter (Admin only).
-   *
-   * @param chapter The Chapter object with updated fields
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Updates both Supabase database and local _chapters state.
-   */
+  /// Update an existing chapter.
   Future<bool> updateChapter(Chapter chapter) async {
+    _clearError();
     try {
-      // Update database record
-      await SupabaseService.instance.db
+      final response = await SupabaseService.instance.db
           .from('chapters')
-          .update(chapter.toJson())
-          .eq('id', chapter.id);
+          .update(_updatePayload(chapter.toJson()))
+          .eq('id', chapter.id)
+          .select()
+          .single();
 
-      // Update local state
-      final index = _chapters.indexWhere((c) => c.id == chapter.id);
+      final updated = Chapter.fromJson(response);
+      final index = _chapters.indexWhere((c) => c.id == updated.id);
       if (index != -1) {
-        _chapters[index] = chapter;
-        notifyListeners();
+        _chapters[index] = updated;
+        _chapters.sort((a, b) => a.chapterNumber.compareTo(b.chapterNumber));
       }
+      notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to update chapter';
+      _errorMessage = _describeFailure('Failed to update chapter', e);
       debugPrint('Error updating chapter: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Delete an existing chapter (Admin only).
-   *
-   * @param id UUID string of the chapter to delete
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Cascading delete via Supabase foreign key relationships will remove
-   * associated lessons.
-   */
+  /// Delete an existing chapter.
   Future<bool> deleteChapter(String id) async {
+    _clearError();
     try {
-      // Delete from Supabase - cascading handles child records (lessons)
       await SupabaseService.instance.db
           .from('chapters')
           .delete()
           .eq('id', id);
 
-      // Remove from local state
       _chapters.removeWhere((c) => c.id == id);
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to delete chapter';
+      _errorMessage = _describeFailure('Failed to delete chapter', e);
       debugPrint('Error deleting chapter: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Create a new lesson within a chapter (Admin only).
-   *
-   * @param lesson The Lesson object to create (must have chapterId set)
-   * @return Lesson? The created lesson object, or null if failed
-   *
-   * The lesson is inserted with all fields including the chapter_id
-   * foreign key linking it to the parent chapter.
-   *
-   * Note: Lessons can contain rich content including:
-   * - Markdown/text content
-   * - Image URLs
-   * - LaTeX equations
-   * - Code examples with syntax highlighting
-   * - Video URLs
-   * - Practice exercises
-   * - Reference lists
-   */
+  /// Create a new lesson within a chapter.
   Future<Lesson?> createLesson(Lesson lesson) async {
     _setLoading(true);
     _clearError();
 
     try {
-      // Insert lesson with all content fields including the foreign key
       final response = await SupabaseService.instance.db
           .from('lessons')
-          .insert(lesson.toJson())
+          .insert(_insertPayload(lesson.toJson(), includeId: true))
           .select()
           .single();
 
       final newLesson = Lesson.fromJson(response);
-      _lessons.add(newLesson);
+      _lessons = [
+        ..._lessons.where((l) => l.id != newLesson.id),
+        newLesson,
+      ]..sort((a, b) => a.lessonNumber.compareTo(b.lessonNumber));
       notifyListeners();
       return newLesson;
     } catch (e) {
-      _errorMessage = 'Failed to create lesson';
+      _errorMessage = _describeFailure('Failed to create lesson', e);
       debugPrint('Error creating lesson: $e');
+      notifyListeners();
       return null;
     } finally {
       _setLoading(false);
     }
   }
 
-  /**
-   * Update an existing lesson (Admin only).
-   *
-   * @param lesson The Lesson object with updated fields
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Updates both Supabase database and local _lessons state.
-   * Can update any combination of: content, images, equations, videos, etc.
-   */
+  /// Update an existing lesson.
   Future<bool> updateLesson(Lesson lesson) async {
+    _clearError();
     try {
-      // Update database record with all lesson fields
-      await SupabaseService.instance.db
+      final response = await SupabaseService.instance.db
           .from('lessons')
-          .update(lesson.toJson())
-          .eq('id', lesson.id);
+          .update(_updatePayload(lesson.toJson()))
+          .eq('id', lesson.id)
+          .select()
+          .single();
 
-      // Update local state
-      final index = _lessons.indexWhere((l) => l.id == lesson.id);
+      final updated = Lesson.fromJson(response);
+      final index = _lessons.indexWhere((l) => l.id == updated.id);
       if (index != -1) {
-        _lessons[index] = lesson;
-        notifyListeners();
+        _lessons[index] = updated;
+        _lessons.sort((a, b) => a.lessonNumber.compareTo(b.lessonNumber));
       }
+      notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to update lesson';
+      _errorMessage = _describeFailure('Failed to update lesson', e);
       debugPrint('Error updating lesson: $e');
+      notifyListeners();
       return false;
     }
   }
 
-  /**
-   * Delete an existing lesson (Admin only).
-   *
-   * @param id UUID string of the lesson to delete
-   * @return Future<bool> true if successful, false if failed
-   *
-   * Removes the lesson from Supabase and local state.
-   * Note: If the parent chapter is deleted, lessons are cascade-deleted by DB.
-   */
+  /// Delete an existing lesson.
   Future<bool> deleteLesson(String id) async {
+    _clearError();
     try {
-      // Delete from Supabase
       await SupabaseService.instance.db
           .from('lessons')
           .delete()
           .eq('id', id);
 
-      // Remove from local state
       _lessons.removeWhere((l) => l.id == id);
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to delete lesson';
+      _errorMessage = _describeFailure('Failed to delete lesson', e);
       debugPrint('Error deleting lesson: $e');
+      notifyListeners();
       return false;
     }
   }
 
   // ===== INTERNAL HELPERS =====
 
-  /**
-   * Set the loading state and notify listeners.
-   *
-   * Used internally to show spinners or placeholders while data fetches occur.
-   * @param loading true to show loading state, false to hide it
-   */
+  Map<String, dynamic> _insertPayload(
+    Map<String, dynamic> json, {
+    required bool includeId,
+  }) {
+    final payload = Map<String, dynamic>.from(json)
+      ..remove('created_at')
+      ..remove('updated_at');
+    if (!includeId) payload.remove('id');
+    return payload;
+  }
+
+  Map<String, dynamic> _updatePayload(Map<String, dynamic> json) {
+    return Map<String, dynamic>.from(json)
+      ..remove('id')
+      ..remove('created_at')
+      ..remove('updated_at');
+  }
+
+  String _describeFailure(String fallback, Object error) {
+    final text = error.toString();
+    if (text.contains('duplicate key') || text.contains('23505')) {
+      if (fallback.contains('semester')) {
+        return 'A semester with that number already exists for this year.';
+      }
+      if (fallback.contains('chapter')) {
+        return 'A chapter with that number already exists in this subject.';
+      }
+      if (fallback.contains('lesson')) {
+        return 'A lesson with that number already exists in this chapter.';
+      }
+      if (fallback.contains('year')) {
+        return 'An academic year with that number already exists.';
+      }
+      return '$fallback: this record already exists.';
+    }
+    if (text.contains('row-level security') ||
+        text.contains('permission denied') ||
+        text.contains('42501')) {
+      return 'You do not have permission to change the curriculum.';
+    }
+    if (text.contains('violates check constraint') ||
+        text.contains('23514')) {
+      return '$fallback: one of the values is not allowed.';
+    }
+    return fallback;
+  }
+
+  /// Set the loading state and notify listeners.
   void _setLoading(bool loading) {
     _isLoading = loading;
     notifyListeners();
   }
 
-  /**
-   * Clear the current error message.
-   *
-   * Called at the start of each data operation to reset error state
-   * before attempting the new operation.
-   */
+  /// Clear the current error message.
   void _clearError() {
     _errorMessage = null;
   }

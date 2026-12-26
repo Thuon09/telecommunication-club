@@ -203,10 +203,11 @@ class Post {
   }
 }
 
-/// Comment model
+/// Comment model (can belong to either a post or an article)
 class Comment {
   final String id;
-  final String postId;
+  final String? postId;
+  final String? articleId;
   final String authorId;
   final String? parentId;
   final String content;
@@ -223,21 +224,25 @@ class Comment {
 
   Comment({
     String? id,
-    required this.postId,
+    this.postId,
+    this.articleId,
     required this.authorId,
     this.parentId,
     required this.content,
     this.isEdited = false,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : id = id ?? const Uuid().v4(),
+  })  : assert(postId != null || articleId != null,
+            'A comment must belong to a post or an article'),
+        id = id ?? const Uuid().v4(),
         createdAt = createdAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now();
 
   factory Comment.fromJson(Map<String, dynamic> json) {
     return Comment(
       id: json['id'] as String,
-      postId: json['post_id'] as String,
+      postId: json['post_id'] as String?,
+      articleId: json['article_id'] as String?,
       authorId: json['author_id'] as String,
       parentId: json['parent_id'] as String?,
       content: json['content'] as String,
@@ -254,6 +259,7 @@ class Comment {
     return {
       'id': id,
       'post_id': postId,
+      'article_id': articleId,
       'author_id': authorId,
       'parent_id': parentId,
       'content': content,
@@ -266,6 +272,7 @@ class Comment {
   Comment copyWith({
     String? id,
     String? postId,
+    String? articleId,
     String? authorId,
     String? parentId,
     String? content,
@@ -276,6 +283,7 @@ class Comment {
     return Comment(
       id: id ?? this.id,
       postId: postId ?? this.postId,
+      articleId: articleId ?? this.articleId,
       authorId: authorId ?? this.authorId,
       parentId: parentId ?? this.parentId,
       content: content ?? this.content,
@@ -283,6 +291,61 @@ class Comment {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
     );
+  }
+}
+
+/// A file attached to an article. `url` is the public storage URL and `path`
+/// is the object path inside the `article-attachments` bucket (used when the
+/// article is deleted so its files can be cleaned up).
+class ArticleAttachment {
+  final String name;
+  final String url;
+  final String? path;
+  final int? size;
+  final String? mimeType;
+
+  const ArticleAttachment({
+    required this.name,
+    required this.url,
+    this.path,
+    this.size,
+    this.mimeType,
+  });
+
+  factory ArticleAttachment.fromJson(Map<String, dynamic> json) {
+    return ArticleAttachment(
+      name: json['name'] as String? ?? 'Attachment',
+      url: json['url'] as String? ?? '',
+      path: json['path'] as String?,
+      size: (json['size'] as num?)?.toInt(),
+      mimeType: (json['mime_type'] ?? json['mimeType']) as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'name': name,
+      'url': url,
+      'path': path,
+      'size': size,
+      'mime_type': mimeType,
+    };
+  }
+
+  String get extension {
+    final dot = name.lastIndexOf('.');
+    if (dot == -1 || dot == name.length - 1) return '';
+    return name.substring(dot + 1).toLowerCase();
+  }
+
+  String get formattedSize {
+    final bytes = size;
+    if (bytes == null || bytes <= 0) return '';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 }
 
@@ -299,6 +362,7 @@ class Article {
   final DateTime? publishedAt;
   final int viewCount;
   final int? readingTimeMinutes;
+  final List<ArticleAttachment> attachments;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -326,6 +390,7 @@ class Article {
     this.publishedAt,
     this.viewCount = 0,
     this.readingTimeMinutes,
+    this.attachments = const [],
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : id = id ?? const Uuid().v4(),
@@ -333,6 +398,7 @@ class Article {
         updatedAt = updatedAt ?? DateTime.now();
 
   factory Article.fromJson(Map<String, dynamic> json) {
+    final rawAttachments = json['attachments'];
     return Article(
       id: json['id'] as String,
       authorId: json['author_id'] as String,
@@ -347,6 +413,16 @@ class Article {
           : null,
       viewCount: json['view_count'] as int? ?? 0,
       readingTimeMinutes: json['reading_time_minutes'] as int?,
+      attachments: rawAttachments is List
+          ? rawAttachments
+              .whereType<Map>()
+              .map(
+                (item) => ArticleAttachment.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList()
+          : const [],
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
     )..authorName = json['author_name'] as String?
@@ -374,6 +450,7 @@ class Article {
       'published_at': publishedAt?.toIso8601String(),
       'view_count': viewCount,
       'reading_time_minutes': readingTimeMinutes,
+      'attachments': attachments.map((a) => a.toJson()).toList(),
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
     };
@@ -386,11 +463,13 @@ class Article {
     String? slug,
     String? content,
     String? coverImageUrl,
+    bool clearCoverImage = false,
     PostCategory? category,
     bool? isPublished,
     DateTime? publishedAt,
     int? viewCount,
     int? readingTimeMinutes,
+    List<ArticleAttachment>? attachments,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -400,12 +479,14 @@ class Article {
       title: title ?? this.title,
       slug: slug ?? this.slug,
       content: content ?? this.content,
-      coverImageUrl: coverImageUrl ?? this.coverImageUrl,
+      coverImageUrl:
+          clearCoverImage ? null : (coverImageUrl ?? this.coverImageUrl),
       category: category ?? this.category,
       isPublished: isPublished ?? this.isPublished,
       publishedAt: publishedAt ?? this.publishedAt,
       viewCount: viewCount ?? this.viewCount,
       readingTimeMinutes: readingTimeMinutes ?? this.readingTimeMinutes,
+      attachments: attachments ?? this.attachments,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
     );

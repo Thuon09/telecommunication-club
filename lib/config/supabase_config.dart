@@ -22,4 +22,5 @@ abstract final class SupabaseConfig {
   static const String avatarsBucket = 'avatars';
   static const String resourcesBucket = 'resources';
   static const String articleCoversBucket = 'article-covers';
+  static const String articleAttachmentsBucket = 'article-attachments';
 }

@@ -8,6 +8,7 @@ import '../../../services/auth_service.dart';
 import '../../../services/resource_service.dart';
 import '../../../theme.dart';
 import '../../../utils/navigation.dart';
+import '../../../widgets/curriculum_editor_dialogs.dart';
 import '../../../widgets/resource_upload_dialog.dart';
 import '../../../widgets/site_scaffold.dart';
 import '../../../widgets/responsive.dart';
@@ -49,6 +50,58 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     if (mounted) setState(() {});
   }
 
+  void _showSnack(SnackBar snack) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(snack);
+  }
+
+  Future<void> _addChapter() async {
+    final created = await showChapterEditorDialog(
+      context,
+      subjectId: widget.subjectId,
+    );
+    if (created == null || !mounted) return;
+    _showSnack(successSnackBar('Chapter "${created.title}" created.'));
+    await _loadData();
+  }
+
+  Future<void> _editChapter(Chapter chapter) async {
+    final updated = await showChapterEditorDialog(
+      context,
+      subjectId: widget.subjectId,
+      chapter: chapter,
+    );
+    if (updated == null || !mounted) return;
+    _showSnack(successSnackBar('Chapter "${updated.title}" updated.'));
+    await _loadData();
+  }
+
+  Future<void> _deleteChapter(Chapter chapter) async {
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Delete Chapter',
+      message:
+          'Delete "${chapter.title}"? All lessons, attached resources and files inside this chapter will also be removed. This cannot be undone.',
+    );
+    if (!confirmed || !mounted) return;
+
+    final academicService = context.read<AcademicService>();
+    final ok = await academicService.deleteChapter(chapter.id);
+    if (!mounted) return;
+    if (ok) {
+      _showSnack(successSnackBar('Chapter "${chapter.title}" deleted.'));
+      await _loadData();
+    } else {
+      _showSnack(
+        errorSnackBar(
+          academicService.errorMessage ?? 'Failed to delete chapter.',
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
@@ -84,13 +137,44 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                     ],
 
                     // Chapters
-                    SectionHeading(
-                      eyebrow: _subject?.title ?? 'Subject',
-                      title: 'Chapters & Lessons',
-                      subtitle: 'Navigate through the structured content',
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        const heading = SectionHeading(
+                          eyebrow: 'Chapters',
+                          title: 'Chapters & Lessons',
+                          subtitle: 'Navigate through the structured content',
+                        );
+                        final addButton = FilledButton.icon(
+                          onPressed: _addChapter,
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Add Chapter'),
+                        );
+                        if (constraints.maxWidth < 700) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              heading,
+                              if (canUpload) ...[
+                                const SizedBox(height: 12),
+                                addButton,
+                              ],
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            const Expanded(child: heading),
+                            if (canUpload) ...[
+                              const SizedBox(width: 16),
+                              addButton,
+                            ],
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: 16),
-                    _buildChapters(context, academicService.chapters),
+                    _buildChapters(context, academicService.chapters, canUpload),
 
                     const SizedBox(height: 32),
 
@@ -358,7 +442,11 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
     );
   }
 
-  Widget _buildChapters(BuildContext context, List<Chapter> chapters) {
+  Widget _buildChapters(
+    BuildContext context,
+    List<Chapter> chapters,
+    bool canUpload,
+  ) {
     if (chapters.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(32),
@@ -384,10 +472,21 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Chapters will be added by administrators.',
+                canUpload
+                    ? 'Create the first chapter to start adding lessons to this subject.'
+                    : 'Chapters will be added by engineers and administrators.',
                 style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(color: AppColors.textMuted),
+                textAlign: TextAlign.center,
               ),
+              if (canUpload) ...[
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _addChapter,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add Chapter'),
+                ),
+              ],
             ],
           ),
         ),
@@ -401,7 +500,12 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final chapter = chapters[index];
-        return _ChapterCard(chapter: chapter);
+        return _ChapterCard(
+          chapter: chapter,
+          canManage: canUpload,
+          onEdit: () => _editChapter(chapter),
+          onDelete: () => _deleteChapter(chapter),
+        );
       },
     );
   }
@@ -494,8 +598,16 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
 
 class _ChapterCard extends StatelessWidget {
   final Chapter chapter;
+  final bool canManage;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
-  const _ChapterCard({required this.chapter});
+  const _ChapterCard({
+    required this.chapter,
+    this.canManage = false,
+    this.onEdit,
+    this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -555,6 +667,46 @@ class _ChapterCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (canManage)
+                PopupMenuButton<String>(
+                  tooltip: 'Chapter actions',
+                  icon: const Icon(
+                    Icons.more_vert_rounded,
+                    color: AppColors.textMuted,
+                  ),
+                  onSelected: (value) {
+                    if (value == 'edit') onEdit?.call();
+                    if (value == 'delete') onDelete?.call();
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.edit_outlined, size: 18),
+                        title: Text('Edit chapter'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: AppColors.danger,
+                        ),
+                        title: Text(
+                          'Delete chapter',
+                          style: TextStyle(color: AppColors.danger),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(width: 4),
               Icon(
                 Icons.arrow_forward_ios_rounded,
                 color: AppColors.textMuted,

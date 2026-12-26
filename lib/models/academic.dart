@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:uuid/uuid.dart';
 
 /**
@@ -660,6 +662,30 @@ class Lesson {
   /// Timestamp when this record was last updated (auto-updated via trigger)
   final DateTime updatedAt;
 
+  /// The database stores `code_examples` as TEXT[]. Accept both JSON-encoded
+  /// strings and plain code snippets (legacy/manual rows).
+  static List<Map<String, String>> _parseCodeExamples(dynamic raw) {
+    if (raw is! List) return [];
+    final examples = <Map<String, String>>[];
+    for (final item in raw) {
+      if (item is Map) {
+        examples.add(Map<String, String>.from(item));
+      } else if (item is String && item.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(item);
+          if (decoded is Map) {
+            examples.add(Map<String, String>.from(decoded));
+            continue;
+          }
+        } catch (_) {
+          // Not JSON — fall through and keep it as a plain text snippet.
+        }
+        examples.add({'language': 'text', 'code': item});
+      }
+    }
+    return examples;
+  }
+
   /// Creates a new Lesson instance
   ///
   /// [chapterId] links this lesson to its parent chapter.
@@ -723,10 +749,7 @@ class Lesson {
           ?.map((e) => e as String)
           .toList() ??
           [],
-      codeExamples: (json['code_examples'] as List<dynamic>?)
-          ?.map((e) => Map<String, String>.from(e as Map))
-          .toList() ??
-          [],
+      codeExamples: _parseCodeExamples(json['code_examples']),
       videoUrls: (json['video_urls'] as List<dynamic>?)
           ?.map((e) => e as String)
           .toList() ??
@@ -763,7 +786,8 @@ class Lesson {
       'content': content,
       'images': images,
       'equations': equations,
-      'code_examples': codeExamples,
+      // The database column is TEXT[], so each example is stored as JSON text.
+      'code_examples': codeExamples.map(jsonEncode).toList(),
       'video_urls': videoUrls,
       'practice_exercises': practiceExercises,
       'references': references,
@@ -818,6 +842,119 @@ class Lesson {
       displayOrder: displayOrder ?? this.displayOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
+    );
+  }
+}
+
+/// Full curriculum tree used by the admin dashboard. Each node embeds the
+/// children returned by the nested Supabase query, sorted for display.
+class CurriculumYear {
+  final AcademicYear year;
+  final List<CurriculumSemester> semesters;
+
+  const CurriculumYear({required this.year, required this.semesters});
+
+  factory CurriculumYear.fromJson(Map<String, dynamic> json) {
+    final raw = (json['semesters'] as List?) ?? const [];
+    final semesters = raw
+        .whereType<Map>()
+        .map(
+          (item) =>
+              CurriculumSemester.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList()
+      ..sort((a, b) {
+        final number = a.semester.semesterNumber.compareTo(
+          b.semester.semesterNumber,
+        );
+        if (number != 0) return number;
+        return a.semester.displayOrder.compareTo(b.semester.displayOrder);
+      });
+    return CurriculumYear(
+      year: AcademicYear.fromJson(json),
+      semesters: semesters,
+    );
+  }
+}
+
+class CurriculumSemester {
+  final Semester semester;
+  final List<CurriculumSubject> subjects;
+
+  const CurriculumSemester({required this.semester, required this.subjects});
+
+  factory CurriculumSemester.fromJson(Map<String, dynamic> json) {
+    final raw = (json['subjects'] as List?) ?? const [];
+    final subjects = raw
+        .whereType<Map>()
+        .map(
+          (item) => CurriculumSubject.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList()
+      ..sort((a, b) {
+        final order = a.subject.displayOrder.compareTo(
+          b.subject.displayOrder,
+        );
+        if (order != 0) return order;
+        return a.subject.title.toLowerCase().compareTo(
+          b.subject.title.toLowerCase(),
+        );
+      });
+    return CurriculumSemester(
+      semester: Semester.fromJson(json),
+      subjects: subjects,
+    );
+  }
+}
+
+class CurriculumSubject {
+  final Subject subject;
+  final List<CurriculumChapter> chapters;
+
+  const CurriculumSubject({required this.subject, required this.chapters});
+
+  factory CurriculumSubject.fromJson(Map<String, dynamic> json) {
+    final raw = (json['chapters'] as List?) ?? const [];
+    final chapters = raw
+        .whereType<Map>()
+        .map(
+          (item) => CurriculumChapter.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList()
+      ..sort((a, b) {
+        final number = a.chapter.chapterNumber.compareTo(
+          b.chapter.chapterNumber,
+        );
+        if (number != 0) return number;
+        return a.chapter.displayOrder.compareTo(b.chapter.displayOrder);
+      });
+    return CurriculumSubject(
+      subject: Subject.fromJson(json),
+      chapters: chapters,
+    );
+  }
+}
+
+class CurriculumChapter {
+  final Chapter chapter;
+  final List<Lesson> lessons;
+
+  const CurriculumChapter({required this.chapter, required this.lessons});
+
+  factory CurriculumChapter.fromJson(Map<String, dynamic> json) {
+    final raw = (json['lessons'] as List?) ?? const [];
+    final lessons = raw
+        .whereType<Map>()
+        .map((item) => Lesson.fromJson(Map<String, dynamic>.from(item)))
+        .toList()
+      ..sort((a, b) {
+        final number = a.lessonNumber.compareTo(b.lessonNumber);
+        if (number != 0) return number;
+        return a.displayOrder.compareTo(b.displayOrder);
+      });
+    return CurriculumChapter(
+      chapter: Chapter.fromJson(json),
+      lessons: lessons,
     );
   }
 }

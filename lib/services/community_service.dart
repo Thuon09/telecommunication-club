@@ -1,8 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:supabase_flutter/supabase_flutter.dart'
     show FileOptions, PostgrestException;
 
+import '../config/supabase_config.dart';
 import '../models/community.dart';
 import 'supabase_service.dart';
 import 'auth_service.dart';
@@ -364,16 +367,22 @@ class CommunityService extends ChangeNotifier {
     _clearError();
 
     try {
-      final response = await SupabaseService.instance.db
-          .from('comments')
-          .select('''
-            *,
-            profiles!author_id(username, full_name, avatar_url),
-            likes(count)
-          ''')
-          .eq('post_id', postId)
-          .isFilter('parent_id', null) // Top-level comments only
-          .order('created_at', ascending: true);
+      Future<dynamic> runQuery(String select) {
+        return SupabaseService.instance.db
+            .from('comments')
+            .select(select)
+            .eq('post_id', postId)
+            .isFilter('parent_id', null) // Top-level comments only
+            .order('created_at', ascending: true);
+      }
+
+      dynamic response;
+      try {
+        response = await runQuery(_commentSelectWithLikes);
+      } catch (e) {
+        debugPrint('Comment query with likes failed, retrying: $e');
+        response = await runQuery(_commentSelectWithoutLikes);
+      }
 
       _comments = (response as List)
           .map((json) => _parseCommentWithCounts(json as Map<String, dynamic>))
@@ -383,6 +392,7 @@ class CommunityService extends ChangeNotifier {
       for (final comment in _comments) {
         await _loadReplies(comment.id);
       }
+      await _applyCommentLikeFlags(_comments);
 
       notifyListeners();
     } catch (e) {
@@ -395,15 +405,21 @@ class CommunityService extends ChangeNotifier {
 
   Future<void> _loadReplies(String parentId) async {
     try {
-      final response = await SupabaseService.instance.db
-          .from('comments')
-          .select('''
-            *,
-            profiles!author_id(username, full_name, avatar_url),
-            likes(count)
-          ''')
-          .eq('parent_id', parentId)
-          .order('created_at', ascending: true);
+      Future<dynamic> runQuery(String select) {
+        return SupabaseService.instance.db
+            .from('comments')
+            .select(select)
+            .eq('parent_id', parentId)
+            .order('created_at', ascending: true);
+      }
+
+      dynamic response;
+      try {
+        response = await runQuery(_commentSelectWithLikes);
+      } catch (e) {
+        debugPrint('Replies query with likes failed, retrying: $e');
+        response = await runQuery(_commentSelectWithoutLikes);
+      }
 
       final replies = (response as List)
           .map((json) => _parseCommentWithCounts(json as Map<String, dynamic>))
@@ -426,6 +442,41 @@ class CommunityService extends ChangeNotifier {
     comment.authorAvatarUrl = json['profiles']?['avatar_url'] as String?;
     comment.likeCount = (json['likes'] as List?)?.length ?? 0;
     return comment;
+  }
+
+  Future<void> _applyCommentLikeFlags(List<Comment> comments) async {
+    final userId = AuthService.instance.currentUser?.id;
+    if (userId == null) return;
+
+    final ids = <String>[];
+    for (final comment in comments) {
+      ids.add(comment.id);
+      for (final reply in comment.replies ?? const <Comment>[]) {
+        ids.add(reply.id);
+      }
+    }
+    if (ids.isEmpty) return;
+
+    try {
+      final response = await SupabaseService.instance.db
+          .from('likes')
+          .select('comment_id')
+          .eq('user_id', userId)
+          .inFilter('comment_id', ids);
+      final likedIds = (response as List)
+          .map((row) => row['comment_id'] as String?)
+          .whereType<String>()
+          .toSet();
+      for (final comment in comments) {
+        comment.isLikedByCurrentUser = likedIds.contains(comment.id);
+        for (final reply in comment.replies ?? const <Comment>[]) {
+          reply.isLikedByCurrentUser = likedIds.contains(reply.id);
+        }
+      }
+    } catch (e) {
+      // Before migration 011 the likes table has no comment_id column.
+      debugPrint('Could not load comment like state: $e');
+    }
   }
 
   /// Create a comment
@@ -477,6 +528,239 @@ class CommunityService extends ChangeNotifier {
       _errorMessage = 'Failed to create comment';
       debugPrint('Error creating comment: $e');
       return null;
+    }
+  }
+
+  /// Load top-level comments (with replies) for an article.
+  Future<void> loadArticleComments(String articleId) async {
+    _setLoading(true);
+    _clearError();
+
+    try {
+      Future<dynamic> runQuery(String select) {
+        return SupabaseService.instance.db
+            .from('comments')
+            .select(select)
+            .eq('article_id', articleId)
+            .isFilter('parent_id', null)
+            .order('created_at', ascending: true);
+      }
+
+      dynamic response;
+      try {
+        response = await runQuery(_commentSelectWithLikes);
+      } catch (e) {
+        debugPrint('Article comments query failed, retrying: $e');
+        response = await runQuery(_commentSelectWithoutLikes);
+      }
+
+      _comments = (response as List)
+          .map((json) => _parseCommentWithCounts(json as Map<String, dynamic>))
+          .toList();
+
+      for (final comment in _comments) {
+        await _loadReplies(comment.id);
+      }
+      await _applyCommentLikeFlags(_comments);
+
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Failed to load comments';
+      debugPrint('Error loading article comments: $e');
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  /// Create a comment on an article.
+  Future<Comment?> createArticleComment({
+    required String articleId,
+    required String content,
+    String? parentId,
+  }) async {
+    if (!AuthService.instance.isAuthenticated) {
+      _errorMessage = 'Please log in to comment';
+      notifyListeners();
+      return null;
+    }
+
+    final user = AuthService.instance.currentUser!;
+
+    try {
+      final comment = Comment(
+        articleId: articleId,
+        authorId: user.id,
+        parentId: parentId,
+        content: content,
+      );
+
+      final response = await SupabaseService.instance.db
+          .from('comments')
+          .insert(comment.toJson())
+          .select('''
+            *,
+            profiles!author_id(username, full_name, avatar_url)
+          ''')
+          .single();
+
+      final newComment = _parseCommentWithCounts(response);
+
+      if (parentId == null) {
+        _comments.add(newComment);
+      } else {
+        final parentIndex = _comments.indexWhere((c) => c.id == parentId);
+        if (parentIndex != -1) {
+          _comments[parentIndex].replies ??= [];
+          _comments[parentIndex].replies!.add(newComment);
+        }
+      }
+
+      final articleIndex = _articles.indexWhere((a) => a.id == articleId);
+      if (articleIndex != -1) {
+        _articles[articleIndex].commentCount =
+            (_articles[articleIndex].commentCount ?? 0) + 1;
+      }
+      notifyListeners();
+      return newComment;
+    } catch (e) {
+      _errorMessage = 'Failed to create comment';
+      debugPrint('Error creating article comment: $e');
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// Edit a comment's content (author only; enforced by RLS).
+  Future<bool> updateComment(String commentId, String content) async {
+    if (!AuthService.instance.isAuthenticated) {
+      _errorMessage = 'Please log in to edit this comment';
+      notifyListeners();
+      return false;
+    }
+    _clearError();
+    try {
+      await SupabaseService.instance.db
+          .from('comments')
+          .update({'content': content, 'is_edited': true})
+          .eq('id', commentId);
+
+      _replaceCommentLocally(
+        commentId,
+        (c) => _cloneComment(c, content: content, isEdited: true),
+      );
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to edit comment';
+      debugPrint('Error updating comment: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Delete a comment (author or admin; enforced by RLS). Replies cascade in
+  /// the database, so they are removed from the local cache too.
+  Future<bool> deleteComment(String commentId) async {
+    if (!AuthService.instance.isAuthenticated) {
+      _errorMessage = 'Please log in to delete this comment';
+      notifyListeners();
+      return false;
+    }
+    _clearError();
+    try {
+      await SupabaseService.instance.db
+          .from('comments')
+          .delete()
+          .eq('id', commentId);
+
+      _comments.removeWhere((c) => c.id == commentId);
+      for (final comment in _comments) {
+        comment.replies?.removeWhere((r) => r.id == commentId);
+      }
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to delete comment';
+      debugPrint('Error deleting comment: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Comment _cloneComment(
+    Comment original, {
+    String? content,
+    bool? isEdited,
+  }) {
+    final copy = original.copyWith(content: content, isEdited: isEdited)
+      ..authorName = original.authorName
+      ..authorAvatarUrl = original.authorAvatarUrl
+      ..likeCount = original.likeCount
+      ..isLikedByCurrentUser = original.isLikedByCurrentUser
+      ..replies = original.replies;
+    return copy;
+  }
+
+  bool _replaceCommentLocally(
+    String commentId,
+    Comment Function(Comment) transform,
+  ) {
+    for (var i = 0; i < _comments.length; i++) {
+      final comment = _comments[i];
+      if (comment.id == commentId) {
+        _comments[i] = transform(comment);
+        return true;
+      }
+      final replies = comment.replies;
+      if (replies != null) {
+        for (var j = 0; j < replies.length; j++) {
+          if (replies[j].id == commentId) {
+            replies[j] = transform(replies[j]);
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Create a moderation report for a post, comment or article.
+  Future<bool> createReport({
+    String? postId,
+    String? commentId,
+    String? articleId,
+    required String reason,
+  }) async {
+    if (!AuthService.instance.isAuthenticated) {
+      _errorMessage = 'Please log in to report content';
+      notifyListeners();
+      return false;
+    }
+    if (postId == null && commentId == null && articleId == null) {
+      _errorMessage = 'Nothing to report';
+      notifyListeners();
+      return false;
+    }
+    _clearError();
+    try {
+      final userId = AuthService.instance.currentUser!.id;
+      await SupabaseService.instance.db.from('reports').insert({
+        'reporter_id': userId,
+        'post_id': postId,
+        'comment_id': commentId,
+        'article_id': articleId,
+        'reason': reason.trim(),
+        'status': 'pending',
+        'reviewed_by': null,
+        'reviewed_at': null,
+        'admin_notes': null,
+      });
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to submit report';
+      debugPrint('Error creating report: $e');
+      notifyListeners();
+      return false;
     }
   }
 
@@ -546,6 +830,35 @@ class CommunityService extends ChangeNotifier {
 
   // ========== ARTICLES ==========
 
+  static const String _articleSelectWithComments = '''
+            *,
+            profiles!author_id(username, full_name, avatar_url),
+            likes(count),
+            comments(count),
+            ratings(rating)
+          ''';
+
+  // Used before migration 011 adds comments.article_id (the comments(count)
+  // relationship only exists after that migration).
+  static const String _articleSelectWithoutComments = '''
+            *,
+            profiles!author_id(username, full_name, avatar_url),
+            likes(count),
+            ratings(rating)
+          ''';
+
+  static const String _commentSelectWithLikes = '''
+            *,
+            profiles!author_id(username, full_name, avatar_url),
+            likes(count)
+          ''';
+
+  // Used before migration 011 adds likes.comment_id.
+  static const String _commentSelectWithoutLikes = '''
+            *,
+            profiles!author_id(username, full_name, avatar_url)
+          ''';
+
   /// Load articles with optional filters
   Future<void> loadArticles({
     PostCategory? category,
@@ -558,30 +871,35 @@ class CommunityService extends ChangeNotifier {
     _clearError();
 
     try {
-      var queryBuilder = SupabaseService.instance.db.from('articles').select('''
-            *,
-            profiles!author_id(username, full_name, avatar_url),
-            likes(count),
-            comments(count),
-            ratings(rating)
-          ''');
+      Future<dynamic> runQuery(String select) async {
+        var queryBuilder = SupabaseService.instance.db
+            .from('articles')
+            .select(select);
 
-      if (publishedOnly) {
-        queryBuilder = queryBuilder.eq('is_published', true);
-      }
-      if (category != null) {
-        queryBuilder = queryBuilder.eq('category', category.value);
-      }
-      final query = searchQuery?.trim();
-      if (query != null && query.isNotEmpty) {
-        queryBuilder = queryBuilder.or(
-          'title.ilike.%$query%,content.ilike.%$query%',
-        );
+        if (publishedOnly) {
+          queryBuilder = queryBuilder.eq('is_published', true);
+        }
+        if (category != null) {
+          queryBuilder = queryBuilder.eq('category', category.value);
+        }
+        final query = searchQuery?.trim();
+        if (query != null && query.isNotEmpty) {
+          queryBuilder = queryBuilder.or(
+            'title.ilike.%$query%,content.ilike.%$query%',
+          );
+        }
+        return queryBuilder
+            .order('published_at', ascending: false)
+            .range(offset, offset + limit - 1);
       }
 
-      final response = await queryBuilder
-          .order('published_at', ascending: false)
-          .range(offset, offset + limit - 1);
+      dynamic response;
+      try {
+        response = await runQuery(_articleSelectWithComments);
+      } catch (e) {
+        debugPrint('Article query with comment counts failed, retrying: $e');
+        response = await runQuery(_articleSelectWithoutComments);
+      }
 
       _articles = (response as List)
           .map((json) => _parseArticleWithCounts(json as Map<String, dynamic>))
@@ -618,22 +936,62 @@ class CommunityService extends ChangeNotifier {
   /// Load single article
   Future<Article?> loadArticle(String slug) async {
     try {
-      final response = await SupabaseService.instance.db
-          .from('articles')
-          .select('''
-            *,
-            profiles!author_id(username, full_name, avatar_url),
-            likes(count),
-            comments(count),
-            ratings(rating)
-          ''')
-          .eq('slug', slug)
-          .single();
+      Future<dynamic> runQuery(String select) {
+        return SupabaseService.instance.db
+            .from('articles')
+            .select(select)
+            .eq('slug', slug)
+            .single();
+      }
 
-      final article = _parseArticleWithCounts(response);
+      dynamic response;
+      try {
+        response = await runQuery(_articleSelectWithComments);
+      } catch (e) {
+        debugPrint('Article load with comment counts failed, retrying: $e');
+        response = await runQuery(_articleSelectWithoutComments);
+      }
+
+      final article = _parseArticleWithCounts(
+        response as Map<String, dynamic>,
+      );
       article.isBookmarkedByCurrentUser = await _isBookmarked(
         articleId: article.id,
       );
+
+      final userId = AuthService.instance.currentUser?.id;
+      if (userId != null) {
+        final like = await SupabaseService.instance.db
+            .from('likes')
+            .select('id')
+            .eq('user_id', userId)
+            .eq('article_id', article.id)
+            .maybeSingle();
+        article.isLikedByCurrentUser = like != null;
+
+        final rating = await SupabaseService.instance.db
+            .from('ratings')
+            .select('rating')
+            .eq('user_id', userId)
+            .eq('article_id', article.id)
+            .maybeSingle();
+        if (rating != null) {
+          article.isRatedByCurrentUser = true;
+          article.currentUserRating = (rating['rating'] as num?)?.toInt();
+        } else {
+          article.isRatedByCurrentUser = false;
+          article.currentUserRating = null;
+        }
+      } else {
+        article.isLikedByCurrentUser = false;
+        article.isRatedByCurrentUser = false;
+        article.currentUserRating = null;
+      }
+
+      final index = _articles.indexWhere((a) => a.id == article.id);
+      if (index != -1) {
+        _articles[index] = article;
+      }
       return article;
     } catch (e) {
       debugPrint('Error loading article: $e');
@@ -689,12 +1047,151 @@ class CommunityService extends ChangeNotifier {
     }
   }
 
+  static const int maxArticleAttachmentBytes = 50 * 1024 * 1024;
+
+  /// Upload any file type (PDF, PPTX, PNG, JPG, ZIP, ...) to the public
+  /// `article-attachments` bucket. Maximum size: 50 MB per file.
+  Future<ArticleAttachment?> uploadArticleAttachment({
+    required String fileName,
+    required Uint8List bytes,
+    String? mimeType,
+  }) async {
+    final user = AuthService.instance.currentUser;
+    if (user == null || !user.canPublishArticles) {
+      _errorMessage = 'Only engineers and admins can upload article attachments';
+      notifyListeners();
+      return null;
+    }
+
+    if (bytes.length > maxArticleAttachmentBytes) {
+      _errorMessage = '"$fileName" is larger than the 50 MB limit';
+      notifyListeners();
+      return null;
+    }
+
+    _clearError();
+    try {
+      final rawName = fileName.trim().isEmpty ? 'attachment' : fileName.trim();
+      var safeName = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      if (safeName.length > 120) {
+        safeName = safeName.substring(safeName.length - 120);
+      }
+      final path =
+          '${user.id}/${DateTime.now().microsecondsSinceEpoch}_$safeName';
+      final contentType = _resolveAttachmentMimeType(rawName, mimeType);
+
+      await SupabaseService.instance.client.storage
+          .from(SupabaseConfig.articleAttachmentsBucket)
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(
+              contentType: contentType,
+              cacheControl: '3600',
+            ),
+          );
+
+      final url = SupabaseService.instance.client.storage
+          .from(SupabaseConfig.articleAttachmentsBucket)
+          .getPublicUrl(path);
+
+      return ArticleAttachment(
+        name: rawName,
+        url: url,
+        path: path,
+        size: bytes.length,
+        mimeType: contentType,
+      );
+    } catch (e) {
+      _errorMessage = 'Failed to upload "$fileName"';
+      debugPrint('Error uploading article attachment: $e');
+      notifyListeners();
+      return null;
+    }
+  }
+
+  String _resolveAttachmentMimeType(String fileName, String? provided) {
+    final mime = provided?.trim();
+    if (mime != null && mime.isNotEmpty) return mime;
+    final dot = fileName.lastIndexOf('.');
+    final ext = dot == -1 ? '' : fileName.substring(dot + 1).toLowerCase();
+    switch (ext) {
+      case 'pdf':
+        return 'application/pdf';
+      case 'ppt':
+        return 'application/vnd.ms-powerpoint';
+      case 'pptx':
+        return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      case 'doc':
+        return 'application/msword';
+      case 'docx':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      case 'xls':
+        return 'application/vnd.ms-excel';
+      case 'xlsx':
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      case 'txt':
+      case 'md':
+      case 'csv':
+      case 'dart':
+      case 'py':
+      case 'js':
+      case 'ts':
+      case 'java':
+      case 'c':
+      case 'cpp':
+      case 'json':
+      case 'xml':
+      case 'yaml':
+      case 'yml':
+        return 'text/plain';
+      case 'png':
+        return 'image/png';
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'gif':
+        return 'image/gif';
+      case 'webp':
+        return 'image/webp';
+      case 'svg':
+        return 'image/svg+xml';
+      case 'mp4':
+        return 'video/mp4';
+      case 'webm':
+        return 'video/webm';
+      case 'mov':
+        return 'video/quicktime';
+      case 'mp3':
+        return 'audio/mpeg';
+      case 'zip':
+        return 'application/zip';
+      case 'rar':
+        return 'application/vnd.rar';
+      case '7z':
+        return 'application/x-7z-compressed';
+      default:
+        return 'application/octet-stream';
+    }
+  }
+
+  int _calculateReadingTime(String content) {
+    final words = content
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .length;
+    final minutes = (words / 200).ceil();
+    return minutes < 1 ? 1 : minutes;
+  }
+
   /// Create article
   Future<Article?> createArticle({
     required String title,
     required String content,
     required PostCategory category,
     String? coverImageUrl,
+    List<ArticleAttachment> attachments = const [],
     bool isPublished = false,
   }) async {
     if (!AuthService.instance.isAuthenticated) {
@@ -730,12 +1227,19 @@ class CommunityService extends ChangeNotifier {
           coverImageUrl: coverImageUrl,
           isPublished: isPublished,
           publishedAt: isPublished ? DateTime.now() : null,
+          readingTimeMinutes: _calculateReadingTime(content),
+          attachments: attachments,
         );
+
+        final payload = article.toJson();
+        // Keep article creation working even before migration 011 adds the
+        // attachments column; new attachments still require the migration.
+        if (attachments.isEmpty) payload.remove('attachments');
 
         try {
           final response = await SupabaseService.instance.db
               .from('articles')
-              .insert(article.toJson())
+              .insert(payload)
               .select('''
                 *,
                 profiles!author_id(username, full_name, avatar_url)
@@ -762,7 +1266,166 @@ class CommunityService extends ChangeNotifier {
     } catch (e) {
       _errorMessage = 'Failed to create article';
       debugPrint('Error creating article: $e');
+      notifyListeners();
       return null;
+    }
+  }
+
+  /// Update an article (author or admin; enforced by RLS).
+  Future<bool> updateArticle(
+    String articleId, {
+    String? title,
+    String? content,
+    PostCategory? category,
+    bool? isPublished,
+    List<ArticleAttachment>? attachments,
+    String? coverImageUrl,
+    bool clearCoverImage = false,
+  }) async {
+    if (!AuthService.instance.isAuthenticated) {
+      _errorMessage = 'Please log in to edit this article';
+      notifyListeners();
+      return false;
+    }
+
+    _clearError();
+    try {
+      final updates = <String, dynamic>{};
+      if (title != null) updates['title'] = title.trim();
+      if (content != null) {
+        updates['content'] = content;
+        updates['reading_time_minutes'] = _calculateReadingTime(content);
+      }
+      if (category != null) updates['category'] = category.value;
+      if (attachments != null) {
+        updates['attachments'] = attachments.map((a) => a.toJson()).toList();
+      }
+      if (coverImageUrl != null) {
+        updates['cover_image_url'] = coverImageUrl;
+      } else if (clearCoverImage) {
+        updates['cover_image_url'] = null;
+      }
+      if (isPublished != null) {
+        updates['is_published'] = isPublished;
+        final idx = _articles.indexWhere((a) => a.id == articleId);
+        final existing = idx == -1 ? null : _articles[idx];
+        if (isPublished) {
+          if (existing == null || !existing.isPublished) {
+            updates['published_at'] = DateTime.now().toIso8601String();
+          }
+        } else {
+          updates['published_at'] = null;
+        }
+      }
+
+      if (updates.isEmpty) return true;
+
+      Future<dynamic> runUpdateSelect(String select) {
+        return SupabaseService.instance.db
+            .from('articles')
+            .update(updates)
+            .eq('id', articleId)
+            .select(select)
+            .single();
+      }
+
+      dynamic response;
+      try {
+        response = await runUpdateSelect(_articleSelectWithComments);
+      } catch (e) {
+        debugPrint('Article update select failed, retrying: $e');
+        response = await runUpdateSelect(_articleSelectWithoutComments);
+      }
+
+      final updated = _parseArticleWithCounts(
+        response as Map<String, dynamic>,
+      );
+      final index = _articles.indexWhere((a) => a.id == articleId);
+      if (index != -1) {
+        final old = _articles[index];
+        updated.isBookmarkedByCurrentUser = old.isBookmarkedByCurrentUser;
+        updated.isLikedByCurrentUser = old.isLikedByCurrentUser;
+        updated.isRatedByCurrentUser = old.isRatedByCurrentUser;
+        updated.currentUserRating = old.currentUserRating;
+        _articles[index] = updated;
+      }
+      _revision++;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to update article';
+      debugPrint('Error updating article: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Delete an article and best-effort remove its uploaded attachments.
+  Future<bool> deleteArticle(String articleId) async {
+    if (!AuthService.instance.isAuthenticated) {
+      _errorMessage = 'Please log in to delete this article';
+      notifyListeners();
+      return false;
+    }
+
+    _clearError();
+    try {
+      List<ArticleAttachment> attachments = const [];
+      final index = _articles.indexWhere((a) => a.id == articleId);
+      if (index != -1) {
+        attachments = _articles[index].attachments;
+      } else {
+        try {
+          final row = await SupabaseService.instance.db
+              .from('articles')
+              .select('attachments')
+              .eq('id', articleId)
+              .maybeSingle();
+          final raw = row?['attachments'];
+          if (raw is List) {
+            attachments = raw
+                .whereType<Map>()
+                .map(
+                  (item) => ArticleAttachment.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ),
+                )
+                .toList();
+          }
+        } catch (e) {
+          debugPrint('Could not read article attachments before delete: $e');
+        }
+      }
+
+      await SupabaseService.instance.db
+          .from('articles')
+          .delete()
+          .eq('id', articleId);
+
+      final paths = attachments
+          .map((a) => a.path)
+          .whereType<String>()
+          .where((p) => p.isNotEmpty)
+          .toList();
+      if (paths.isNotEmpty) {
+        try {
+          await SupabaseService.instance.client.storage
+              .from(SupabaseConfig.articleAttachmentsBucket)
+              .remove(paths);
+        } catch (e) {
+          debugPrint('Could not remove article attachment files: $e');
+        }
+      }
+
+      _articles.removeWhere((a) => a.id == articleId);
+      _revision++;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to delete article';
+      debugPrint('Error deleting article: $e');
+      notifyListeners();
+      return false;
     }
   }
 
@@ -826,8 +1489,18 @@ class CommunityService extends ChangeNotifier {
         'review': review,
       });
 
-      // Refresh article
-      await loadArticle(_articles.firstWhere((a) => a.id == articleId).slug);
+      String? slug;
+      final index = _articles.indexWhere((a) => a.id == articleId);
+      if (index != -1) slug = _articles[index].slug;
+      if (slug == null) {
+        final row = await SupabaseService.instance.db
+            .from('articles')
+            .select('slug')
+            .eq('id', articleId)
+            .maybeSingle();
+        slug = row?['slug'] as String?;
+      }
+      if (slug != null) await loadArticle(slug);
       return true;
     } catch (e) {
       debugPrint('Error rating article: $e');
@@ -872,18 +1545,22 @@ class CommunityService extends ChangeNotifier {
     _clearError();
 
     try {
-      final response = await SupabaseService.instance.db
-          .from('articles')
-          .select('''
-            *,
-            profiles!author_id(username, full_name, avatar_url),
-            likes(count),
-            comments(count),
-            ratings(rating)
-          ''')
-          .eq('author_id', userId)
-          .order('created_at', ascending: false)
-          .limit(50);
+      Future<dynamic> runQuery(String select) {
+        return SupabaseService.instance.db
+            .from('articles')
+            .select(select)
+            .eq('author_id', userId)
+            .order('created_at', ascending: false)
+            .limit(50);
+      }
+
+      dynamic response;
+      try {
+        response = await runQuery(_articleSelectWithComments);
+      } catch (e) {
+        debugPrint('User articles query failed, retrying: $e');
+        response = await runQuery(_articleSelectWithoutComments);
+      }
 
       _articles = (response as List)
           .map((json) => _parseArticleWithCounts(json as Map<String, dynamic>))

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,6 +10,7 @@ import '../../../services/auth_service.dart';
 import '../../../services/resource_service.dart';
 import '../../../theme.dart';
 import '../../../utils/navigation.dart';
+import '../../../widgets/curriculum_editor_dialogs.dart';
 import '../../../widgets/resource_upload_dialog.dart';
 import '../../../widgets/site_scaffold.dart';
 import '../../../widgets/responsive.dart';
@@ -101,6 +103,106 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
     _loadLessonResources(lesson.id);
   }
 
+  void _showSnack(SnackBar snack) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(snack);
+  }
+
+  Future<void> _reloadLessons({String? selectLessonId}) async {
+    final academicService = context.read<AcademicService>();
+    await academicService.loadLessons(widget.chapterId);
+    if (!mounted) return;
+
+    final lessons = academicService.lessons;
+    Lesson? selected;
+    if (selectLessonId != null) {
+      for (final lesson in lessons) {
+        if (lesson.id == selectLessonId) {
+          selected = lesson;
+          break;
+        }
+      }
+    }
+    if (selected == null && lessons.isNotEmpty) {
+      selected = lessons.first;
+    }
+
+    setState(() => _selectedLesson = selected);
+    if (selected != null) {
+      await _loadLessonResources(selected.id, force: true);
+    }
+  }
+
+  Future<void> _addLesson() async {
+    final created = await showLessonEditorDialog(
+      context,
+      chapterId: widget.chapterId,
+    );
+    if (created == null || !mounted) return;
+    _showSnack(successSnackBar('Lesson "${created.title}" created.'));
+    await _reloadLessons(selectLessonId: created.id);
+  }
+
+  Future<void> _editLesson(Lesson lesson) async {
+    final updated = await showLessonEditorDialog(
+      context,
+      chapterId: widget.chapterId,
+      lesson: lesson,
+    );
+    if (updated == null || !mounted) return;
+    _showSnack(successSnackBar('Lesson "${updated.title}" updated.'));
+    await _reloadLessons(selectLessonId: updated.id);
+  }
+
+  Future<void> _deleteLesson(Lesson lesson) async {
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Delete Lesson',
+      message:
+          'Delete "${lesson.title}"? Files attached to this lesson and student progress for it will also be removed. This cannot be undone.',
+    );
+    if (!confirmed || !mounted) return;
+
+    final academicService = context.read<AcademicService>();
+    final ok = await academicService.deleteLesson(lesson.id);
+    if (!mounted) return;
+    if (!ok) {
+      _showSnack(
+        errorSnackBar(
+          academicService.errorMessage ?? 'Failed to delete lesson.',
+        ),
+      );
+      return;
+    }
+
+    _lessonResources.remove(lesson.id);
+    _showSnack(successSnackBar('Lesson "${lesson.title}" deleted.'));
+    final keepId = _selectedLesson?.id == lesson.id
+        ? null
+        : _selectedLesson?.id;
+    await _reloadLessons(selectLessonId: keepId);
+  }
+
+  Future<void> _editChapter() async {
+    final chapter = _chapter;
+    if (chapter == null) return;
+    final updated = await showChapterEditorDialog(
+      context,
+      subjectId: chapter.subjectId,
+      chapter: chapter,
+    );
+    if (updated == null || !mounted) return;
+
+    final fresh = await context.read<AcademicService>().getChapter(
+      widget.chapterId,
+    );
+    if (!mounted) return;
+    setState(() => _chapter = fresh ?? updated);
+    _showSnack(successSnackBar('Chapter "${updated.title}" updated.'));
+  }
+
   Future<void> _openUploadDialog(
     BuildContext context, {
     String? lessonId,
@@ -166,6 +268,9 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
   }
 
   Widget _buildHero(BuildContext context) {
+    final canManage = context.watch<AuthService>().currentUser
+        ?.canUploadResources ??
+        false;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(gradient: AppTheme.heroGradient),
@@ -229,10 +334,65 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
                   ),
                 ),
               ],
+              if (canManage && _chapter != null) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _editChapter,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Edit chapter'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildLessonsHeading(
+    BuildContext context, {
+    required bool canUpload,
+    required int lessonCount,
+    bool showCount = false,
+  }) {
+    final heading = SectionHeading(
+      eyebrow: _chapter?.title ?? 'Chapter',
+      title: 'Lessons',
+      subtitle: showCount
+          ? '$lessonCount lesson${lessonCount == 1 ? '' : 's'}'
+          : 'Tap a lesson to view content',
+    );
+    final addButton = FilledButton.icon(
+      onPressed: _addLesson,
+      icon: const Icon(Icons.add_rounded, size: 18),
+      label: const Text('Add Lesson'),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading,
+              if (canUpload) ...[const SizedBox(height: 12), addButton],
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(child: heading),
+            if (canUpload) ...[const SizedBox(width: 12), addButton],
+          ],
+        );
+      },
     );
   }
 
@@ -246,13 +406,13 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Lesson list
-        SectionHeading(
-          eyebrow: _chapter?.title ?? 'Chapter',
-          title: 'Lessons',
-          subtitle: 'Tap a lesson to view content',
+        _buildLessonsHeading(
+          context,
+          canUpload: canUpload,
+          lessonCount: academicService.lessons.length,
         ),
         const SizedBox(height: 16),
-        _buildLessonList(context, academicService.lessons),
+        _buildLessonList(context, academicService.lessons, canUpload),
         const SizedBox(height: 32),
 
         // Selected lesson content
@@ -299,13 +459,14 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              SectionHeading(
-                eyebrow: _chapter?.title ?? 'Chapter',
-                title: 'Lessons',
-                subtitle: '${academicService.lessons.length} lessons',
+              _buildLessonsHeading(
+                context,
+                canUpload: canUpload,
+                lessonCount: academicService.lessons.length,
+                showCount: true,
               ),
               const SizedBox(height: 16),
-              _buildLessonList(context, academicService.lessons),
+              _buildLessonList(context, academicService.lessons, canUpload),
               if (resourceService.resources.isNotEmpty || canUpload) ...[
                 const SizedBox(height: 24),
                 SectionHeading(
@@ -361,7 +522,11 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
     );
   }
 
-  Widget _buildLessonList(BuildContext context, List<Lesson> lessons) {
+  Widget _buildLessonList(
+    BuildContext context,
+    List<Lesson> lessons,
+    bool canUpload,
+  ) {
     if (lessons.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(32),
@@ -387,11 +552,22 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Lessons will appear here once added.',
+                canUpload
+                    ? 'Add the first lesson to this chapter.'
+                    : 'Lessons will appear here once added.',
                 style: Theme.of(
                   context,
                 ).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
+                textAlign: TextAlign.center,
               ),
+              if (canUpload) ...[
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _addLesson,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add Lesson'),
+                ),
+              ],
             ],
           ),
         ),
@@ -410,6 +586,9 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
           lesson: lesson,
           isSelected: isSelected,
           onTap: () => _selectLesson(lesson),
+          canManage: canUpload,
+          onEdit: () => _editLesson(lesson),
+          onDelete: () => _deleteLesson(lesson),
         );
       },
     );
@@ -479,6 +658,21 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
                         ],
                       ),
                     ),
+                    if (canUpload) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        onPressed: () => _editLesson(lesson),
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        color: AppColors.primary,
+                        tooltip: 'Edit lesson',
+                      ),
+                      IconButton(
+                        onPressed: () => _deleteLesson(lesson),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                        color: AppColors.danger,
+                        tooltip: 'Delete lesson',
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -787,8 +981,14 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
                         color: AppColors.textMuted,
                         size: 18,
                       ),
-                      onPressed: () {
-                        // Copy to clipboard
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: code));
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            successSnackBar('Code copied to clipboard'),
+                          );
                       },
                       tooltip: 'Copy code',
                     ),
@@ -864,7 +1064,21 @@ class _ChapterLessonScreenState extends State<ChapterLessonScreen> {
               ),
               IconButton(
                 icon: Icon(Icons.open_in_new_rounded, color: AppColors.primary),
-                onPressed: () => launchUrl(Uri.parse(url)),
+                onPressed: () async {
+                  final uri = Uri.tryParse(url);
+                  final opened = uri != null &&
+                      await launchUrl(
+                        uri,
+                        mode: LaunchMode.externalApplication,
+                      );
+                  if (!opened && context.mounted) {
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        errorSnackBar('Could not open "$url"'),
+                      );
+                  }
+                },
                 tooltip: 'Open video',
               ),
             ],
@@ -999,11 +1213,17 @@ class _LessonListItem extends StatelessWidget {
   final Lesson lesson;
   final bool isSelected;
   final VoidCallback onTap;
+  final bool canManage;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   const _LessonListItem({
     required this.lesson,
     required this.isSelected,
     required this.onTap,
+    this.canManage = false,
+    this.onEdit,
+    this.onDelete,
   });
 
   @override
@@ -1065,11 +1285,52 @@ class _LessonListItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (isSelected)
+              if (isSelected && !canManage)
                 Icon(
                   Icons.check_circle_rounded,
                   color: AppColors.primary,
                   size: 20,
+                ),
+              if (canManage)
+                PopupMenuButton<String>(
+                  tooltip: 'Lesson actions',
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(
+                    Icons.more_vert_rounded,
+                    color: AppColors.textMuted,
+                    size: 20,
+                  ),
+                  onSelected: (value) {
+                    if (value == 'edit') onEdit?.call();
+                    if (value == 'delete') onDelete?.call();
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.edit_outlined, size: 18),
+                        title: Text('Edit lesson'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: AppColors.danger,
+                        ),
+                        title: Text(
+                          'Delete lesson',
+                          style: TextStyle(color: AppColors.danger),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),
