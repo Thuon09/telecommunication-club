@@ -55,14 +55,16 @@ void main() {
     await tester.pumpWidget(_appAt('/join'));
     await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'Aisha Bello',
-    );
+    await tester.enterText(find.byType(TextFormField).at(0), 'Aisha Bello');
     await tester.enterText(
       find.byType(TextFormField).at(1),
       'aisha@example.com',
     );
+
+    // Let the focused text field finish its caret-reveal scroll animation;
+    // scroll animations ignore pointer events while they are running.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     final terms = find.byType(Checkbox).at(1);
     await tester.ensureVisible(terms);
