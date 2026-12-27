@@ -9,6 +9,7 @@ import '../../../models/community.dart';
 import '../../../services/community_service.dart';
 import '../../../services/auth_service.dart';
 import '../../../theme.dart';
+import '../../../utils/attachment_mime.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/site_scaffold.dart';
 import '../../../widgets/responsive.dart';
@@ -275,21 +276,16 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
             spacing: 16,
             runSpacing: 10,
             children: const [
-              _GuideStep(
-                number: '1',
-                text: 'Add an optional cover image',
-              ),
-              _GuideStep(
-                number: '2',
-                text: 'Enter a clear title and category',
-              ),
+              _GuideStep(number: '1', text: 'Add an optional cover image'),
+              _GuideStep(number: '2', text: 'Enter a clear title and category'),
               _GuideStep(
                 number: '3',
                 text: 'Write at least 100 characters (Markdown supported)',
               ),
               _GuideStep(
                 number: '4',
-                text: 'Attach PDFs, slides, images or any file — then save or publish',
+                text:
+                    'Attach PDFs, slides, images or supported files — then save or publish',
               ),
             ],
           ),
@@ -367,9 +363,9 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
         if (hint != null)
           Text(
             hint,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AppColors.textMuted,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: AppColors.textMuted),
           ),
       ],
     );
@@ -383,7 +379,9 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
               .split(RegExp(r'\s+'))
               .where((w) => w.isNotEmpty)
               .length;
-    final readMinutes = wordCount == 0 ? 0 : (wordCount / 200).ceil().clamp(1, 999);
+    final readMinutes = wordCount == 0
+        ? 0
+        : (wordCount / 200).ceil().clamp(1, 999);
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -405,14 +403,12 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
               height: 200,
               width: double.infinity,
               decoration: BoxDecoration(
-                color:
-                    _coverImageUrl != null || _coverImageBytes != null
+                color: _coverImageUrl != null || _coverImageBytes != null
                     ? Colors.transparent
                     : AppColors.primary.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color:
-                      _coverImageUrl != null || _coverImageBytes != null
+                  color: _coverImageUrl != null || _coverImageBytes != null
                       ? Colors.transparent
                       : AppColors.border,
                 ),
@@ -563,16 +559,16 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
                   '$wordCount word${wordCount == 1 ? '' : 's'} • '
                   '${_contentController.text.trim().length} characters • '
                   '~$readMinutes min read',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: AppColors.textMuted),
                 ),
               ),
               Text(
                 'Minimum 100 characters',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: AppColors.textMuted,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: AppColors.textMuted),
               ),
             ],
           ),
@@ -722,8 +718,7 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
       _EditorTool(
         icon: Icons.code_rounded,
         tooltip: 'Code block',
-        onTap: () =>
-            _insertMarkdown('\n```\n', '\n```\n', placeholder: 'code'),
+        onTap: () => _insertMarkdown('\n```\n', '\n```\n', placeholder: 'code'),
       ),
       _EditorTool(
         icon: Icons.format_quote_rounded,
@@ -764,7 +759,11 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
     );
   }
 
-  void _insertMarkdown(String before, String after, {String placeholder = 'text'}) {
+  void _insertMarkdown(
+    String before,
+    String after, {
+    String placeholder = 'text',
+  }) {
     final controller = _contentController;
     final text = controller.text;
     final selection = controller.selection;
@@ -794,8 +793,9 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Attach PDFs, PowerPoint slides, images, ZIP archives, code files — '
-          'any file type up to 50 MB each. Attachments are shown on the article page for everyone to open.',
+          'Attach PDFs, Office documents, text/code files, images (no SVG), '
+          'audio/video, or ZIP/RAR/7Z archives up to 50 MB each. Attachments '
+          'are shown on the article page for everyone to open.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: AppColors.textSecondary,
             height: 1.5,
@@ -807,7 +807,7 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
           icon: const Icon(Icons.attach_file_rounded, size: 18),
           label: Text(
             _attachments.isEmpty
-                ? 'Add attachments (PDF, PPTX, PNG, JPG, any file)'
+                ? 'Add attachments (PDF, Office, image, ZIP, ...)'
                 : 'Add more attachments',
           ),
         ),
@@ -1070,15 +1070,18 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
               const SizedBox(height: 16),
               _TipItem(
                 icon: Icons.title_rounded,
-                text: 'Write a clear, descriptive title (5–120 characters) that includes keywords',
+                text:
+                    'Write a clear, descriptive title (5–120 characters) that includes keywords',
               ),
               _TipItem(
                 icon: Icons.format_list_numbered_rounded,
-                text: 'Use headings, lists and short paragraphs to structure your content logically',
+                text:
+                    'Use headings, lists and short paragraphs to structure your content logically',
               ),
               _TipItem(
                 icon: Icons.attach_file_rounded,
-                text: 'Attach PDFs, slides, images or any file (up to 50 MB each) to support your article',
+                text:
+                    'Attach PDFs, slides, images or supported files (up to 50 MB each) to support your article',
               ),
               _TipItem(
                 icon: Icons.psychology_rounded,
@@ -1086,11 +1089,13 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
               ),
               _TipItem(
                 icon: Icons.verified_outlined,
-                text: 'Be original and respectful. No spam, offensive content or unverified claims — cite your sources',
+                text:
+                    'Be original and respectful. No spam, offensive content or unverified claims — cite your sources',
               ),
               const _TipItem(
                 icon: Icons.save_rounded,
-                text: 'Save as draft to finish later, or publish immediately to share with the community',
+                text:
+                    'Save as draft to finish later, or publish immediately to share with the community',
               ),
             ],
           ),
@@ -1146,6 +1151,10 @@ class _CreateArticleScreenState extends State<CreateArticleScreen> {
         }
         if (bytes.length > CommunityService.maxArticleAttachmentBytes) {
           rejected.add('${file.name} (larger than 50 MB)');
+          continue;
+        }
+        if (resolveArticleAttachmentMimeType(file.name) == null) {
+          rejected.add('${file.name} (unsupported file type)');
           continue;
         }
         added.add(
@@ -1380,9 +1389,9 @@ class _MarkdownExample extends StatelessWidget {
               ),
               child: Text(
                 preview,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.textSecondary,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
               ),
             ),
           ),

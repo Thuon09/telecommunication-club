@@ -9,6 +9,7 @@ import '../../../models/community.dart';
 import '../../../services/community_service.dart';
 import '../../../services/auth_service.dart';
 import '../../../theme.dart';
+import '../../../utils/attachment_mime.dart';
 import '../../../utils/navigation.dart';
 import '../../../widgets/site_scaffold.dart';
 import '../../../widgets/responsive.dart';
@@ -232,7 +233,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     final opened = await _launchExternal(uri);
     if (!opened && mounted) {
       _showSnack(
-        errorSnackBar('Could not open the share target. Copy the link instead.'),
+        errorSnackBar(
+          'Could not open the share target. Copy the link instead.',
+        ),
       );
     }
   }
@@ -470,7 +473,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     final ok = await communityService.rateArticle(article.id, rating);
     if (!mounted) return;
     if (!ok) {
-      _showSnack(errorSnackBar('Could not save your rating. Please try again.'));
+      _showSnack(
+        errorSnackBar('Could not save your rating. Please try again.'),
+      );
       return;
     }
     await _refreshArticle();
@@ -531,7 +536,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     if (!mounted) return;
     if (!ok) {
       _showSnack(
-        errorSnackBar('Could not update like on this comment. Please try again.'),
+        errorSnackBar(
+          'Could not update like on this comment. Please try again.',
+        ),
       );
     }
   }
@@ -541,10 +548,8 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _CommentEditDialog(
-        comment: comment,
-        service: communityService,
-      ),
+      builder: (_) =>
+          _CommentEditDialog(comment: comment, service: communityService),
     );
     if (saved == true && mounted) {
       _showSnack(successSnackBar('Comment updated.'));
@@ -585,10 +590,8 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _EditArticleDialog(
-        article: article,
-        service: communityService,
-      ),
+      builder: (_) =>
+          _EditArticleDialog(article: article, service: communityService),
     );
     if (saved != true || !mounted) return;
     await _refreshArticle();
@@ -620,10 +623,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(successSnackBar('Article deleted.'));
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      '/articles',
-      (route) => false,
-    );
+    Navigator.of(
+      context,
+    ).pushNamedAndRemoveUntil('/articles', (route) => false);
   }
 
   Future<void> _reportArticle() async {
@@ -1015,9 +1017,10 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     AuthService authService,
   ) {
     final currentUser = authService.currentUser;
-    final isOwnArticle = currentUser != null && currentUser.id == article.authorId;
-    final canManage = currentUser != null &&
-        (isOwnArticle || (currentUser.isAdmin));
+    final isOwnArticle =
+        currentUser != null && currentUser.id == article.authorId;
+    final canManage =
+        currentUser != null && (isOwnArticle || (currentUser.isAdmin));
     final totalComments = _displayCommentCount(
       article,
       context.watch<CommunityService>().comments,
@@ -1034,7 +1037,8 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Cover image
-          if (article.coverImageUrl != null && article.coverImageUrl!.isNotEmpty)
+          if (article.coverImageUrl != null &&
+              article.coverImageUrl!.isNotEmpty)
             ClipRRect(
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(20),
@@ -1265,8 +1269,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                       icon: (article.isBookmarkedByCurrentUser ?? false)
                           ? Icons.bookmark_rounded
                           : Icons.bookmark_outlined,
-                      label:
-                          (article.isBookmarkedByCurrentUser ?? false)
+                      label: (article.isBookmarkedByCurrentUser ?? false)
                           ? 'Saved'
                           : 'Save',
                       isActive: article.isBookmarkedByCurrentUser ?? false,
@@ -1298,8 +1301,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                   const SizedBox(height: 20),
                   Text(
                     'Sign in to rate this article and save it to your bookmarks.',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textMuted),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
                   ),
                 ],
               ],
@@ -1353,9 +1357,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                 child: Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: Icon(
-                    isFilled
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
+                    isFilled ? Icons.star_rounded : Icons.star_outline_rounded,
                     size: 30,
                     color: isFilled ? Colors.amber[700] : AppColors.textMuted,
                   ),
@@ -1367,8 +1369,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
             const SizedBox(height: 8),
             Text(
               'You rated this ${article.currentUserRating} star${article.currentUserRating! > 1 ? 's' : ''}',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AppColors.textSecondary),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
             ),
           ],
         ],
@@ -1455,8 +1458,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
               const SizedBox(height: 4),
               Text(
                 'Share this article with your network',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: 16),
               Row(
@@ -1503,8 +1507,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                 const SizedBox(height: 12),
                 Text(
                   'Found inappropriate content? Let us know.',
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AppColors.textMuted),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
@@ -1550,8 +1555,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
             if (authService.isAuthenticated)
               Text(
                 'Join the discussion',
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),
           ],
         ),
@@ -1687,7 +1693,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : Text(_replyingToCommentId != null ? 'Reply' : 'Post'),
+                          : Text(
+                              _replyingToCommentId != null ? 'Reply' : 'Post',
+                            ),
                     ),
                   ],
                 ),
@@ -1713,8 +1721,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                 const SizedBox(height: 12),
                 Text(
                   'Sign in to join the discussion',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(color: AppColors.textSecondary),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Wrap(
@@ -1778,8 +1787,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
             Text(
               _commentsError!,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: AppColors.textSecondary),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
@@ -1806,14 +1816,16 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
               const SizedBox(height: 16),
               Text(
                 'No comments yet',
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: AppColors.textSecondary),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Be the first to share your thoughts!',
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: AppColors.textMuted),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
               ),
             ],
           ),
@@ -1845,7 +1857,8 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     bool isReply = false,
   }) {
     final currentUser = authService.currentUser;
-    final isOwnComment = currentUser != null && currentUser.id == comment.authorId;
+    final isOwnComment =
+        currentUser != null && currentUser.id == comment.authorId;
     final isAdmin = currentUser?.isAdmin ?? false;
     final canDelete = isOwnComment || isAdmin;
 
@@ -1898,8 +1911,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                     ),
                     Text(
                       _formatDate(comment.createdAt),
-                      style: Theme.of(context).textTheme.labelSmall
-                          ?.copyWith(color: AppColors.textMuted),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ],
                 ),
@@ -1927,8 +1941,10 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
           const SizedBox(height: 12),
           Text(
             comment.content,
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(color: AppColors.textSecondary, height: 1.6),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.6,
+            ),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -2004,8 +2020,9 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
                   ),
                   child: Text(
                     'Delete',
-                    style: Theme.of(context).textTheme.labelSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
             ],
@@ -2141,6 +2158,10 @@ class _EditArticleDialogState extends State<_EditArticleDialog> {
           skipped.add('${file.name} (larger than 50 MB)');
           continue;
         }
+        if (resolveArticleAttachmentMimeType(file.name) == null) {
+          skipped.add('${file.name} (unsupported file type)');
+          continue;
+        }
         added.add(_PendingArticleAttachment(name: file.name, bytes: bytes));
       }
       if (!mounted) return;
@@ -2193,7 +2214,8 @@ class _EditArticleDialogState extends State<_EditArticleDialog> {
           _saving = false;
           _status = null;
           _error =
-              widget.service.errorMessage ?? 'Failed to upload "${pending.name}".';
+              widget.service.errorMessage ??
+              'Failed to upload "${pending.name}".';
         });
         return;
       }
@@ -2456,9 +2478,10 @@ class _EditArticleDialogState extends State<_EditArticleDialog> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'PDF, PPTX, PNG, JPG, ZIP — any file type up to 50 MB each.',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: AppColors.textMuted),
+                        'PDF, Office, text/code, images (no SVG), audio/video, ZIP/RAR/7Z — up to 50 MB each.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.textMuted,
+                        ),
                       ),
                       const SizedBox(height: 10),
                       if (_existingAttachments.isEmpty && _pending.isEmpty)
@@ -2597,7 +2620,9 @@ class _EditArticleDialogState extends State<_EditArticleDialog> {
                                 tooltip: 'Remove file',
                                 onPressed: _saving
                                     ? null
-                                    : () => setState(() => _pending.removeAt(index)),
+                                    : () => setState(
+                                        () => _pending.removeAt(index),
+                                      ),
                                 icon: const Icon(
                                   Icons.close_rounded,
                                   size: 18,
@@ -2794,7 +2819,9 @@ class _ReportArticleDialogState extends State<_ReportArticleDialog> {
     if (_saving) return;
     final reason = _controller.text.trim();
     if (reason.length < 5) {
-      setState(() => _error = 'Please describe the issue (at least 5 characters).');
+      setState(
+        () => _error = 'Please describe the issue (at least 5 characters).',
+      );
       return;
     }
     setState(() {
@@ -3218,8 +3245,10 @@ class _ArticleBody extends StatelessWidget {
                 Expanded(
                   child: Text(
                     trimmed.substring(2),
-                    style: Theme.of(context).textTheme.bodyLarge
-                        ?.copyWith(color: AppColors.textSecondary, height: 1.7),
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.7,
+                    ),
                   ),
                 ),
               ],
@@ -3229,7 +3258,10 @@ class _ArticleBody extends StatelessWidget {
 
         // Numbered lists
         if (RegExp(r'^\d+\.\s').hasMatch(trimmed)) {
-          final match = RegExp(r'^(\d+)\.\s(.*)', dotAll: true).firstMatch(trimmed);
+          final match = RegExp(
+            r'^(\d+)\.\s(.*)',
+            dotAll: true,
+          ).firstMatch(trimmed);
           if (match != null) {
             return Padding(
               padding: const EdgeInsets.only(left: 16, bottom: 8),
@@ -3287,8 +3319,10 @@ class _ArticleBody extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
             _parseInlineFormatting(trimmed),
-            style: Theme.of(context).textTheme.bodyLarge
-                ?.copyWith(color: AppColors.textSecondary, height: 1.7),
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.7,
+            ),
           ),
         );
       }).toList(),

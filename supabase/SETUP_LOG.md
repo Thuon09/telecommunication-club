@@ -40,6 +40,13 @@ Project ref: `ribupjmyruoklzahkoip`
 | `005_grant_api_privileges.sql` | Not applied | - | Grants table/function access to anon + authenticated API roles |
 | `006_subject_professor.sql` | Not applied | - | Adds `subjects.professor_name` (shown on subject page) |
 | `007_year3_curriculum.sql` | Not applied | - | Activates Year 3 Semester 2 and seeds its 9 subjects |
+| `008_year5_semester1_curriculum.sql` | Check | - | Year 5 Semester 1 seed data |
+| `009_security_hardening.sql` | Check | - | Profile/post guard triggers, anon write revoke, storage size/MIME limits |
+| `010_hide_profile_emails.sql` | Check | - | Column-level profile SELECT + admin-only `admin_list_profiles()` |
+| `011_article_attachments_and_contributor_curriculum.sql` | Check | - | Article attachments/comments, engineer curriculum management |
+| `012_security_hardening.sql` | **Pending** | - | Restricts article-attachments MIME types, guards post inserts, enforces insert ownership, revokes anon EXECUTE on admin RPC. Run after 011. |
+
+> Migrations `008`–`011` exist in `supabase/migrations/`; replace `Check` with the real applied date after confirming in the SQL Editor. `012_security_hardening.sql` must be run before relying on the new attachment allowlist and post-insert guard.
 
 ## Step-by-step log
 

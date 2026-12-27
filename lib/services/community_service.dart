@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 
 import '../config/supabase_config.dart';
 import '../models/community.dart';
+import '../utils/attachment_mime.dart';
 import '../utils/postgrest_filter.dart';
 import 'supabase_service.dart';
 import 'auth_service.dart';
@@ -119,10 +120,7 @@ class CommunityService extends ChangeNotifier {
     return post;
   }
 
-  Future<Set<String>> _bookmarkedIdsFor(
-    String column,
-    List<String> ids,
-  ) async {
+  Future<Set<String>> _bookmarkedIdsFor(String column, List<String> ids) async {
     if (ids.isEmpty) return {};
     final userId = AuthService.instance.currentUser?.id;
     if (userId == null) return {};
@@ -688,11 +686,7 @@ class CommunityService extends ChangeNotifier {
     }
   }
 
-  Comment _cloneComment(
-    Comment original, {
-    String? content,
-    bool? isEdited,
-  }) {
+  Comment _cloneComment(Comment original, {String? content, bool? isEdited}) {
     final copy = original.copyWith(content: content, isEdited: isEdited)
       ..authorName = original.authorName
       ..authorAvatarUrl = original.authorAvatarUrl
@@ -953,9 +947,7 @@ class CommunityService extends ChangeNotifier {
         response = await runQuery(_articleSelectWithoutComments);
       }
 
-      final article = _parseArticleWithCounts(
-        response as Map<String, dynamic>,
-      );
+      final article = _parseArticleWithCounts(response as Map<String, dynamic>);
       article.isBookmarkedByCurrentUser = await _isBookmarked(
         articleId: article.id,
       );
@@ -1018,10 +1010,11 @@ class CommunityService extends ChangeNotifier {
         'webp': 'image/webp',
         'gif': 'image/gif',
       };
-      final rawExt = (file.name.contains('.')
-              ? file.name.split('.').last
-              : file.path.split('.').last)
-          .toLowerCase();
+      final rawExt =
+          (file.name.contains('.')
+                  ? file.name.split('.').last
+                  : file.path.split('.').last)
+              .toLowerCase();
       final ext = allowed.containsKey(rawExt) ? rawExt : 'jpg';
       final contentType = allowed[ext]!;
       final bytes = await file.readAsBytes();
@@ -1050,16 +1043,20 @@ class CommunityService extends ChangeNotifier {
 
   static const int maxArticleAttachmentBytes = 50 * 1024 * 1024;
 
-  /// Upload any file type (PDF, PPTX, PNG, JPG, ZIP, ...) to the public
-  /// `article-attachments` bucket. Maximum size: 50 MB per file.
+  /// Upload a supported document, image, archive, audio or video file to the
+  /// public `article-attachments` bucket. Maximum size: 50 MB per file.
+  ///
+  /// The MIME type is derived from the extension and must be in
+  /// [allowedArticleAttachmentMimeTypes]; active content such as HTML/SVG is
+  /// rejected both here and by the storage bucket policy.
   Future<ArticleAttachment?> uploadArticleAttachment({
     required String fileName,
     required Uint8List bytes,
-    String? mimeType,
   }) async {
     final user = AuthService.instance.currentUser;
     if (user == null || !user.canPublishArticles) {
-      _errorMessage = 'Only engineers and admins can upload article attachments';
+      _errorMessage =
+          'Only engineers and admins can upload article attachments';
       notifyListeners();
       return null;
     }
@@ -1070,16 +1067,24 @@ class CommunityService extends ChangeNotifier {
       return null;
     }
 
+    final rawName = fileName.trim().isEmpty ? 'attachment' : fileName.trim();
+    final contentType = resolveArticleAttachmentMimeType(rawName);
+    if (contentType == null) {
+      _errorMessage =
+          '"$rawName" is not an allowed attachment type. Use PDF, Office, '
+          'text/code, image (no SVG), video, audio, ZIP, RAR or 7Z.';
+      notifyListeners();
+      return null;
+    }
+
     _clearError();
     try {
-      final rawName = fileName.trim().isEmpty ? 'attachment' : fileName.trim();
       var safeName = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
       if (safeName.length > 120) {
         safeName = safeName.substring(safeName.length - 120);
       }
       final path =
           '${user.id}/${DateTime.now().microsecondsSinceEpoch}_$safeName';
-      final contentType = _resolveAttachmentMimeType(rawName, mimeType);
 
       await SupabaseService.instance.client.storage
           .from(SupabaseConfig.articleAttachmentsBucket)
@@ -1108,71 +1113,6 @@ class CommunityService extends ChangeNotifier {
       debugPrint('Error uploading article attachment: $e');
       notifyListeners();
       return null;
-    }
-  }
-
-  String _resolveAttachmentMimeType(String fileName, String? provided) {
-    final mime = provided?.trim();
-    if (mime != null && mime.isNotEmpty) return mime;
-    final dot = fileName.lastIndexOf('.');
-    final ext = dot == -1 ? '' : fileName.substring(dot + 1).toLowerCase();
-    switch (ext) {
-      case 'pdf':
-        return 'application/pdf';
-      case 'ppt':
-        return 'application/vnd.ms-powerpoint';
-      case 'pptx':
-        return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-      case 'doc':
-        return 'application/msword';
-      case 'docx':
-        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      case 'xls':
-        return 'application/vnd.ms-excel';
-      case 'xlsx':
-        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      case 'txt':
-      case 'md':
-      case 'csv':
-      case 'dart':
-      case 'py':
-      case 'js':
-      case 'ts':
-      case 'java':
-      case 'c':
-      case 'cpp':
-      case 'json':
-      case 'xml':
-      case 'yaml':
-      case 'yml':
-        return 'text/plain';
-      case 'png':
-        return 'image/png';
-      case 'jpg':
-      case 'jpeg':
-        return 'image/jpeg';
-      case 'gif':
-        return 'image/gif';
-      case 'webp':
-        return 'image/webp';
-      case 'svg':
-        return 'image/svg+xml';
-      case 'mp4':
-        return 'video/mp4';
-      case 'webm':
-        return 'video/webm';
-      case 'mov':
-        return 'video/quicktime';
-      case 'mp3':
-        return 'audio/mpeg';
-      case 'zip':
-        return 'application/zip';
-      case 'rar':
-        return 'application/vnd.rar';
-      case '7z':
-        return 'application/x-7z-compressed';
-      default:
-        return 'application/octet-stream';
     }
   }
 
@@ -1338,9 +1278,7 @@ class CommunityService extends ChangeNotifier {
         response = await runUpdateSelect(_articleSelectWithoutComments);
       }
 
-      final updated = _parseArticleWithCounts(
-        response as Map<String, dynamic>,
-      );
+      final updated = _parseArticleWithCounts(response as Map<String, dynamic>);
       final index = _articles.indexWhere((a) => a.id == articleId);
       if (index != -1) {
         final old = _articles[index];
@@ -1623,11 +1561,7 @@ class CommunityService extends ChangeNotifier {
             .from('bookmarks')
             .delete()
             .eq('id', existingId);
-        _setBookmarkFlag(
-          postId: postId,
-          articleId: articleId,
-          value: false,
-        );
+        _setBookmarkFlag(postId: postId, articleId: articleId, value: false);
         _revision++;
         notifyListeners();
         return false; // Removed
@@ -1638,11 +1572,7 @@ class CommunityService extends ChangeNotifier {
           'article_id': articleId,
           'resource_id': resourceId,
         });
-        _setBookmarkFlag(
-          postId: postId,
-          articleId: articleId,
-          value: true,
-        );
+        _setBookmarkFlag(postId: postId, articleId: articleId, value: true);
         _revision++;
         notifyListeners();
         return true; // Added

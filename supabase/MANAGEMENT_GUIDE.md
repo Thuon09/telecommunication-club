@@ -66,6 +66,7 @@ Storage buckets:
 | `avatars` | Yes | Each user in their own `<uid>/...` folder |
 | `resources` | Yes | `engineer` and `admin` only |
 | `article-covers` | Yes | `engineer` and `admin` only |
+| `article-attachments` | Yes | `engineer` and `admin` only; MIME allowlist (no HTML/SVG/scripts) enforced by migration `012` |
 
 ---
 
@@ -641,42 +642,18 @@ Until fixed in code, rely on the Supabase Dashboard.
 - Reports: users see/create their own; admins view/resolve all.
 - Notifications and progress: user-private.
 
-### Two hardening items to consider
+### Hardening already added (keep these applied)
 
-**1. Students can potentially change their own role**
+- **`009_security_hardening.sql`** — trigger blocks non-admins from changing their own `role`/`email`/`id`; post authors cannot pin posts on update; notification inserts removed; anon write grants revoked; avatars/covers/resources buckets have size and MIME limits.
+- **`010_hide_profile_emails.sql`** — `profiles.email` is no longer readable through the public REST API; admins read emails only through `admin_list_profiles()`.
+- **`012_security_hardening.sql`** — `article-attachments` bucket restricted to safe document/image/media/archive MIME types (no HTML/SVG/generic binary); post inserts cannot set `is_pinned` or `view_count`; article/resource inserts must use the caller's own user id; anon cannot execute `admin_list_profiles()` and future public functions do not default to anon EXECUTE.
 
-The policy “Users can update own profile” allows updating any column on your own `profiles` row, including `role`. A technical user could call the REST API directly and set their own role to `admin`. Recommended fix as a new migration, e.g. `008_protect_profile_role.sql`:
+If any of these are not applied yet, run them in the SQL Editor in order and record the date in `SETUP_LOG.md`.
 
-```sql
-CREATE OR REPLACE FUNCTION public.prevent_role_self_escalation()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-BEGIN
-  IF NEW.role IS DISTINCT FROM OLD.role THEN
-    IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
-      RAISE EXCEPTION 'Only admins can change roles';
-    END IF;
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS prevent_role_self_escalation ON public.profiles;
-CREATE TRIGGER prevent_role_self_escalation
-  BEFORE UPDATE ON public.profiles
-  FOR EACH ROW EXECUTE FUNCTION public.prevent_role_self_escalation();
-```
-
-This still allows admins changing roles in the app and you changing roles in SQL Editor/Table Editor (where `auth.uid()` is null). Not yet created/applied — create the migration file, run it in SQL Editor, and log it in `SETUP_LOG.md`.
-
-**2. Profile emails are publicly readable**
-
-`profiles` has `SELECT USING (true)` and includes `email`. Anyone with the publishable key can query profile emails. If privacy matters, consider restricting profile SELECT or separating public fields in a future migration.
-
-Also: use strong passwords for admin accounts and keep the number of `admin` accounts small.
+Also:
+- Enable **Authentication → Providers → Email → Confirm email** before public launch so accounts cannot be created with unverified email addresses. Keep CAPTCHA/rate limits enabled.
+- Use strong passwords for admin accounts and keep the number of `admin` accounts small.
+- Public buckets are readable by anyone (and enumerable via the Storage list API). Never upload sensitive or draft material there; keep unpublished files local until ready to publish.
 
 ---
 
