@@ -31,10 +31,13 @@ Notes:
 ### URL Configuration
 Dashboard -> **Authentication -> URL Configuration**
 
-- **Site URL**: e.g. `http://localhost:5000` for local dev, or your deployed URL.
+- **Site URL**: use your deployed URL in production:
+  `https://thuon09.github.io/telecommunication-club/`
+  (only use `http://localhost:5000` while developing locally; if Site URL is
+  localhost, email links opened on a phone fail or show 404).
 - **Redirect URLs** (add all you use):
   - `http://localhost:5000/**` (matches `/reset-password`)
-  - `https://<your-username>.github.io/Telecom-Club/**` (GitHub Pages deploy)
+  - `https://thuon09.github.io/telecommunication-club/**` (GitHub Pages deploy)
 
 Use a fixed port in development so the allow-list matches:
 ```powershell
@@ -43,10 +46,15 @@ flutter run -d chrome --web-port 5000
 The app builds `redirectTo` from the current origin/base path, e.g.
 `http://localhost:5000/reset-password`.
 
-> GitHub Pages note: direct deep links like `/Telecom-Club/reset-password` return
-> 404 unless Pages is given an SPA fallback (a copy of `index.html` as
-> `404.html`). Without it, use a host with SPA rewrites (Netlify/Vercel/Firebase)
-> for production auth emails.
+> GitHub Pages note: direct deep links like
+> `/telecommunication-club/reset-password` rely on the SPA fallback
+> (`index.html` copied to `404.html` by `.github/workflows/deploy.yml`). A link
+> missing `/telecommunication-club/` hits GitHub's own 404 page.
+>
+> Cross-device note: PKCE password-reset links only work in the same browser
+> that requested them. For signup confirmation, disable **Confirm email** in the
+> Supabase dashboard (Authentication → Sign In / Providers → Email) if you want
+> users signed in immediately without an email step.
 
 ### SMTP (for real users)
 Dashboard -> **Project Settings -> Authentication -> SMTP Settings**

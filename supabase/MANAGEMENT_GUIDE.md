@@ -651,7 +651,8 @@ Until fixed in code, rely on the Supabase Dashboard.
 If any of these are not applied yet, run them in the SQL Editor in order and record the date in `SETUP_LOG.md`.
 
 Also:
-- Enable **Authentication → Providers → Email → Confirm email** before public launch so accounts cannot be created with unverified email addresses. Keep CAPTCHA/rate limits enabled.
+- **Email confirmation is OFF** for low-friction signup: **Authentication → Sign In / Providers → Email → Confirm email** disabled. New users are signed in immediately after registering. Trade-off: anyone can register with an email they do not own, so keep CAPTCHA/rate limits enabled and moderate spam accounts.
+  - If you turn **Confirm email ON**, the user must open the link in the **same browser** they signed up in (the app uses Supabase PKCE), and `Site URL` / `Redirect URLs` must include `https://thuon09.github.io/telecommunication-club/**` and your local dev URL. Opening the link on a phone will fail with PKCE. To support cross-device links, either keep confirmation OFF or use a custom email template with `token_hash` + `verifyOtp`.
 - Use strong passwords for admin accounts and keep the number of `admin` accounts small.
 - Public buckets are readable by anyone (and enumerable via the Storage list API). Never upload sensitive or draft material there; keep unpublished files local until ready to publish.
 
@@ -777,7 +778,7 @@ SELECT
 | Infinite recursion in policy for `profiles` | Old recursive RLS policies | Ensure `004_fix_rls_recursion.sql` is applied |
 | Admin Resources tab errors / shows nothing | Code queries non-existent columns | Manage resources via Table Editor/SQL until code fixed |
 | Admin Ban/Delete does nothing | Buttons are placeholders | Delete user from Authentication → Users or demote role |
-| Confirmation/reset email redirects wrong | URL Configuration mismatch | Add site URL and local dev URL in Authentication → URL Configuration |
+| Confirmation/reset email redirects wrong or 404 on another device | Site URL / Redirect URLs mismatch, or PKCE link opened in a different browser; deployed path is `/telecommunication-club/` | Set Site URL to `https://thuon09.github.io/telecommunication-club/`, add `https://thuon09.github.io/telecommunication-club/**` + local dev URL in Authentication → URL Configuration. For signup, the simplest fix is Confirm email OFF; PKCE links must be opened in the same browser that requested them |
 | Subject/year missing on site | `is_active = false` or semester inactive | Set `is_active = true` on the row and its parent semester/year |
 | Changes don't appear after edit | App cache / stale page | Refresh browser, or re-login if role changed |
 

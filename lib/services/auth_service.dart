@@ -111,11 +111,15 @@ class AuthService extends ChangeNotifier {
     _clearError();
 
     try {
-      // Sign up with Supabase Auth
+      // Sign up with Supabase Auth. If email confirmation is enabled in the
+      // Supabase dashboard, redirect the confirmation link back to the base
+      // URL of the running app (deployed GitHub Pages path or localhost), not
+      // whatever Site URL happens to be configured.
       final authResponse = await SupabaseService.instance.auth.signUp(
         email: email,
         password: password,
         data: {'username': username, 'full_name': fullName},
+        emailRedirectTo: kIsWeb ? '${_appBaseUrl()}/' : null,
       );
 
       if (authResponse.user == null) {
@@ -239,8 +243,8 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Base URL of the running web app (supports the /Telecom-Club/ base path
-  /// on GitHub Pages as well as plain localhost URLs).
+  /// Base URL of the running web app (supports the /telecommunication-club/
+  /// base path on GitHub Pages as well as plain localhost URLs).
   String _appBaseUrl() {
     if (!kIsWeb) return '';
     final base = Uri.base;

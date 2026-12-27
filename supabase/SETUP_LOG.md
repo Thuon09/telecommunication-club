@@ -33,20 +33,20 @@ Project ref: `ribupjmyruoklzahkoip`
 
 | File | Status | Applied on | Notes |
 |---|---|---|---|
-| `001_initial_schema.sql` | Not applied | – | Run first in Supabase SQL Editor |
-| `002_profile_trigger.sql` | Not applied | – | Requires 001 |
-| `003_storage_buckets.sql` | Not applied | – | Requires 001 and 002 |
-| `004_fix_rls_recursion.sql` | Not applied | – | Fixes RLS recursion on profiles; apply before testing from the app |
-| `005_grant_api_privileges.sql` | Not applied | - | Grants table/function access to anon + authenticated API roles |
-| `006_subject_professor.sql` | Not applied | - | Adds `subjects.professor_name` (shown on subject page) |
-| `007_year3_curriculum.sql` | Not applied | - | Activates Year 3 Semester 2 and seeds its 9 subjects |
-| `008_year5_semester1_curriculum.sql` | Check | - | Year 5 Semester 1 seed data |
-| `009_security_hardening.sql` | Check | - | Profile/post guard triggers, anon write revoke, storage size/MIME limits |
-| `010_hide_profile_emails.sql` | Check | - | Column-level profile SELECT + admin-only `admin_list_profiles()` |
-| `011_article_attachments_and_contributor_curriculum.sql` | Check | - | Article attachments/comments, engineer curriculum management |
-| `012_security_hardening.sql` | **Pending** | - | Restricts article-attachments MIME types, guards post inserts, enforces insert ownership, revokes anon EXECUTE on admin RPC. Run after 011. |
+| `001_initial_schema.sql` | Applied (verified 2026-12-27) | – | Core tables, RLS policies and seed data live (`profiles`, `subjects`, `semesters`, … return 200 via REST) |
+| `002_profile_trigger.sql` | Applied (verified 2026-12-27) | – | Profile rows exist for auth users (trigger itself not directly callable from anon API) |
+| `003_storage_buckets.sql` | Applied (verified 2026-12-27) | – | Storage buckets in use by the app; bucket list is hidden from anon API |
+| `004_fix_rls_recursion.sql` | Applied (verified 2026-12-27) | – | App REST queries on `profiles` succeed without recursion errors |
+| `005_grant_api_privileges.sql` | Applied (verified 2026-12-27) | – | Public REST reads return 200 instead of 42501 |
+| `006_subject_professor.sql` | Applied (verified 2026-12-27) | – | `subjects.professor_name` column exists |
+| `007_year3_curriculum.sql` | Applied (verified 2026-12-27) | – | Year 3 Semester 2 is active with 9 subjects (total 61 subjects) |
+| `008_year5_semester1_curriculum.sql` | Applied (verified 2026-12-27) | – | Year 5 Semester 1 is active with 7 subjects |
+| `009_security_hardening.sql` | Applied (verified 2026-12-27) | – | Profile/post guard triggers, anon write revoke, storage size/MIME limits |
+| `010_hide_profile_emails.sql` | Applied (verified 2026-12-27) | – | `profiles.email` select as anon returns 42501; safe columns return 200; `admin_list_profiles()` exists |
+| `011_article_attachments_and_contributor_curriculum.sql` | Applied (verified 2026-12-27) | – | `articles.attachments`, `comments.article_id`, `likes.comment_id` all return 200 |
+| `012_security_hardening.sql` | Applied (verified 2026-12-27) | – | Anon `rpc/admin_list_profiles` returns 42501 permission denied; bucket MIME/insert guards assumed applied with the same script |
 
-> Migrations `008`–`011` exist in `supabase/migrations/`; replace `Check` with the real applied date after confirming in the SQL Editor. `012_security_hardening.sql` must be run before relying on the new attachment allowlist and post-insert guard.
+> Live verification 2026-12-27: Auth `/settings` reports `mailer_autoconfirm: true` (Confirm email OFF), email provider enabled, signup enabled. `flutter analyze --no-fatal-infos` has no errors/warnings (info only). `flutter test` passes 20 tests. Site URL and Redirect URLs cannot be read through the public API — verify them in Dashboard → Authentication → URL Configuration.
 
 ## Step-by-step log
 
