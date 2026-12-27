@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/resource.dart';
 import '../config/supabase_config.dart';
+import '../utils/postgrest_filter.dart';
 import 'auth_service.dart';
 import 'supabase_service.dart';
 
@@ -144,9 +145,10 @@ class ResourceService extends ChangeNotifier {
           .eq('is_approved', true)
           .eq('is_active', true);
 
-      if (query != null && query.isNotEmpty) {
+      final trimmedQuery = query?.trim();
+      if (trimmedQuery != null && trimmedQuery.isNotEmpty) {
         queryBuilder = queryBuilder.or(
-          'title.ilike.%$query%,description.ilike.%$query%',
+          orIlikeFilter(['title', 'description'], trimmedQuery),
         );
       }
       if (subjectId != null) {
@@ -396,9 +398,10 @@ class ResourceService extends ChangeNotifier {
         queryBuilder = queryBuilder.eq('is_approved', true);
       }
 
-      if (searchQuery != null && searchQuery.isNotEmpty) {
+      final trimmedSearch = searchQuery?.trim();
+      if (trimmedSearch != null && trimmedSearch.isNotEmpty) {
         queryBuilder = queryBuilder.or(
-          'title.ilike.%$searchQuery%,description.ilike.%$searchQuery%',
+          orIlikeFilter(['title', 'description'], trimmedSearch),
         );
       }
       if (subjectId != null) {

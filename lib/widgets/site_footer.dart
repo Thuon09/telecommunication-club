@@ -203,7 +203,7 @@ class _LinkGroups extends StatelessWidget {
           _FooterLink('All subjects', '/courses'),
           _FooterLink('Academic years', '/learning'),
           _FooterLink('Resource library', '/resources'),
-          _FooterLink('Profile', '/join'),
+          _FooterLink('Profile', '/profile'),
         ],
       ),
       const _FooterColumn(
@@ -492,14 +492,11 @@ class _LegalBar extends StatelessWidget {
           spacing: 20,
           runSpacing: 8,
           children: [
-            _LegalLink(
-              'Privacy',
-              () => showComingSoon(context, 'Privacy policy'),
-            ),
-            _LegalLink('Terms', () => showComingSoon(context, 'Terms of use')),
+            _LegalLink('Privacy', () => goTo(context, '/privacy')),
+            _LegalLink('Terms', () => goTo(context, '/terms')),
             _LegalLink(
               'Code of conduct',
-              () => showComingSoon(context, 'Code of conduct'),
+              () => goTo(context, '/code-of-conduct'),
             ),
           ],
         );

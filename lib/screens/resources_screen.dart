@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/academic.dart';
 import '../models/resource.dart';
+import '../services/academic_service.dart';
 import '../services/resource_service.dart';
 import '../services/auth_service.dart';
 import '../theme.dart';
@@ -28,6 +30,11 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final academicService = context.read<AcademicService>();
+      if (academicService.catalogue.isEmpty && !academicService.isLoading) {
+        academicService.loadCatalogue();
+      }
       _loadResources();
     });
   }
@@ -52,8 +59,8 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer2<ResourceService, AuthService>(
-      builder: (context, resourceService, authService, _) {
+    return Consumer3<AcademicService, ResourceService, AuthService>(
+      builder: (context, academicService, resourceService, authService, _) {
         return SiteScaffold(
           currentPath: '/resources',
           sections: [
@@ -65,24 +72,7 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Header
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.insert_drive_file_rounded,
-                          size: 32,
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          'Resource Library',
-                          style: Theme.of(context).textTheme.displayMedium
-                              ?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
-                              ),
-                        ),
-                      ],
-                    ),
+                    _buildHeader(context, authService),
                     const SizedBox(height: 8),
                     Text(
                       'Find study materials, lecture notes, code examples, and more',
@@ -92,7 +82,11 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
                     const SizedBox(height: 32),
 
                     // Search & Filters
-                    _buildSearchAndFilters(context, authService),
+                    _buildSearchAndFilters(
+                      context,
+                      authService,
+                      academicService.catalogue,
+                    ),
                     const SizedBox(height: 24),
 
                     // Resources grid
@@ -107,7 +101,65 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
     );
   }
 
-  Widget _buildSearchAndFilters(BuildContext context, AuthService authService) {
+  Widget _buildHeader(BuildContext context, AuthService authService) {
+    final canUpload = authService.isEngineer || authService.isAdmin;
+    final titleStyle = Theme.of(context).textTheme.displayMedium?.copyWith(
+      fontWeight: FontWeight.w800,
+      color: AppColors.textPrimary,
+    );
+    final uploadButton = GradientButton(
+      label: 'Upload Resource',
+      icon: Icons.upload_rounded,
+      onPressed: () => showResourceUploadDialog(
+        context,
+        contextLabel: 'the resource library',
+      ),
+    );
+
+    Widget titleRow({required bool expandTitle}) {
+      final title = Text('Resource Library', style: titleStyle);
+      return Row(
+        children: [
+          Icon(
+            Icons.insert_drive_file_rounded,
+            size: 32,
+            color: AppColors.primary,
+          ),
+          const SizedBox(width: 12),
+          if (expandTitle) Expanded(child: title) else Flexible(child: title),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!canUpload) return titleRow(expandTitle: false);
+        if (constraints.maxWidth < 640) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              titleRow(expandTitle: true),
+              const SizedBox(height: 16),
+              uploadButton,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: titleRow(expandTitle: true)),
+            const SizedBox(width: 16),
+            uploadButton,
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSearchAndFilters(
+    BuildContext context,
+    AuthService authService,
+    List<SubjectListing> subjects,
+  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isMobile = constraints.maxWidth < 768;
@@ -117,7 +169,7 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
             children: [
               _buildSearchField(context),
               const SizedBox(height: 16),
-              _buildFiltersRow(context, authService),
+              _buildFiltersRow(context, authService, subjects),
             ],
           );
         }
@@ -126,7 +178,10 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
           children: [
             Expanded(flex: 3, child: _buildSearchField(context)),
             const SizedBox(width: 24),
-            Expanded(flex: 2, child: _buildFiltersRow(context, authService)),
+            Expanded(
+              flex: 2,
+              child: _buildFiltersRow(context, authService, subjects),
+            ),
           ],
         );
       },
@@ -154,7 +209,16 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
     );
   }
 
-  Widget _buildFiltersRow(BuildContext context, AuthService authService) {
+  Widget _buildFiltersRow(
+    BuildContext context,
+    AuthService authService,
+    List<SubjectListing> subjects,
+  ) {
+    final validSubjectId =
+        _selectedSubjectId != null &&
+            subjects.any((listing) => listing.subject.id == _selectedSubjectId)
+        ? _selectedSubjectId
+        : null;
     return Row(
       children: [
         Expanded(
@@ -217,7 +281,7 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String?>(
-                value: _selectedSubjectId,
+                value: validSubjectId,
                 hint: Text(
                   'All Subjects',
                   style: Theme.of(context).textTheme.bodyMedium
@@ -233,7 +297,16 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
                     value: null,
                     child: Text('All Subjects'),
                   ),
-                  // Subjects would be loaded from AcademicService
+                  for (final listing in subjects)
+                    DropdownMenuItem<String?>(
+                      value: listing.subject.id,
+                      child: Text(
+                        listing.subject.code?.isNotEmpty == true
+                            ? '${listing.subject.code} · ${listing.subject.title}'
+                            : listing.subject.title,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                 ],
                 onChanged: (value) {
                   setState(() => _selectedSubjectId = value);
@@ -531,7 +604,8 @@ class _ResourceCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '${resource.downloadCount} downloads',
+                            '${resource.downloadCount} '
+                            '${resource.downloadCount == 1 ? 'download' : 'downloads'}',
                             style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(color: AppColors.textMuted),
                           ),
@@ -607,7 +681,13 @@ class _StatusBadge extends StatelessWidget {
         break;
       default:
         color = AppColors.textMuted;
-        label = status ?? "Unknown";
+        final raw = status?.trim() ?? '';
+        if (raw.isEmpty) {
+          label = 'Unknown';
+        } else {
+          final spaced = raw.replaceAll('_', ' ');
+          label = spaced[0].toUpperCase() + spaced.substring(1);
+        }
     }
 
     return Container(

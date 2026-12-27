@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'screens/about_screen.dart';
 import 'screens/courses_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/legal_screen.dart';
 import 'screens/not_found_screen.dart';
 import 'screens/signup_screen.dart';
 import 'screens/login_screen.dart';
@@ -98,6 +99,12 @@ abstract final class AppRouter {
           page = const AdminDashboardScreen();
         case 'resources':
           page = const ResourcesScreen();
+        case 'privacy':
+          page = const LegalScreen(document: LegalDocument.privacy);
+        case 'terms':
+          page = const LegalScreen(document: LegalDocument.terms);
+        case 'code-of-conduct':
+          page = const LegalScreen(document: LegalDocument.codeOfConduct);
         default:
           page = NotFoundScreen(path: uri.path);
       }

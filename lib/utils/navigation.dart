@@ -57,14 +57,3 @@ void goTo(BuildContext context, String route) {
   if (current == route) return;
   Navigator.of(context).pushNamed(route);
 }
-
-void showComingSoon(BuildContext context, String feature) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text('$feature is coming soon. Join the club to hear first.'),
-        duration: const Duration(seconds: 3),
-      ),
-    );
-}

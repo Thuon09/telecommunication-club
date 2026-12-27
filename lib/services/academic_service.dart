@@ -95,7 +95,7 @@ class AcademicService extends ChangeNotifier {
             'academic_years(year_number, title))',
           )
           .eq('is_active', true)
-          .order('display_order');
+          .order('display_order', ascending: true);
 
       final listings = (response as List)
           .map(
@@ -138,7 +138,7 @@ class AcademicService extends ChangeNotifier {
           .from('academic_years')
           .select()
           .eq('is_active', true)
-          .order('display_order');
+          .order('display_order', ascending: true);
 
       _years = (response as List)
           .map((json) => AcademicYear.fromJson(json as Map<String, dynamic>))
@@ -165,7 +165,7 @@ class AcademicService extends ChangeNotifier {
           .select()
           .eq('academic_year_id', academicYearId)
           .eq('is_active', true)
-          .order('semester_number');
+          .order('semester_number', ascending: true);
 
       _semesters = (response as List)
           .map((json) => Semester.fromJson(json as Map<String, dynamic>))
@@ -191,7 +191,7 @@ class AcademicService extends ChangeNotifier {
           .select()
           .eq('semester_id', semesterId)
           .eq('is_active', true)
-          .order('display_order');
+          .order('display_order', ascending: true);
 
       _subjects = (response as List)
           .map((json) => Subject.fromJson(json as Map<String, dynamic>))
@@ -217,7 +217,7 @@ class AcademicService extends ChangeNotifier {
           .select()
           .eq('subject_id', subjectId)
           .eq('is_active', true)
-          .order('chapter_number');
+          .order('chapter_number', ascending: true);
 
       _chapters = (response as List)
           .map((json) => Chapter.fromJson(json as Map<String, dynamic>))
@@ -243,7 +243,7 @@ class AcademicService extends ChangeNotifier {
           .select()
           .eq('chapter_id', chapterId)
           .eq('is_active', true)
-          .order('lesson_number');
+          .order('lesson_number', ascending: true);
 
       _lessons = (response as List)
           .map((json) => Lesson.fromJson(json as Map<String, dynamic>))
@@ -385,7 +385,7 @@ class AcademicService extends ChangeNotifier {
           .select('*, lessons(*)')
           .eq('subject_id', subjectId)
           .eq('is_active', true)
-          .order('chapter_number');
+          .order('chapter_number', ascending: true);
 
       return {
         'subject': subject,

@@ -171,6 +171,35 @@ class Resource {
        updatedAt = updatedAt ?? DateTime.now();
 
   factory Resource.fromJson(Map<String, dynamic> json) {
+    final profile = json['profiles'];
+    String? uploaderName;
+    if (profile is Map) {
+      final fullName = (profile['full_name'] as String?)?.trim();
+      final username = (profile['username'] as String?)?.trim();
+      if (fullName != null && fullName.isNotEmpty) {
+        uploaderName = fullName;
+      } else if (username != null && username.isNotEmpty) {
+        uploaderName = username;
+      }
+    }
+    final uploaderFallback = (json['uploader_name'] as String?)?.trim();
+    if ((uploaderName == null || uploaderName.isEmpty) &&
+        uploaderFallback != null &&
+        uploaderFallback.isNotEmpty) {
+      uploaderName = uploaderFallback;
+    }
+
+    final isApproved = json['is_approved'] as bool? ?? false;
+    final isActive = json['is_active'] as bool? ?? true;
+    final explicitStatus = (json['status'] as String?)?.trim();
+    final status = explicitStatus != null && explicitStatus.isNotEmpty
+        ? explicitStatus
+        : !isActive
+        ? 'rejected'
+        : isApproved
+        ? 'approved'
+        : 'pending';
+
     return Resource(
       id: json['id'] as String,
       subjectId: json['subject_id'] as String?,
@@ -184,10 +213,10 @@ class Resource {
       fileSize: json['file_size'] as int?,
       mimeType: json['mime_type'] as String?,
       downloadCount: json['download_count'] as int? ?? 0,
-      isApproved: json['is_approved'] as bool? ?? false,
-      isActive: json['is_active'] as bool? ?? true,
-      status: json['status'] as String?,
-      uploaderName: json['uploader_name'] as String?,
+      isApproved: isApproved,
+      isActive: isActive,
+      status: status,
+      uploaderName: uploaderName,
       tags:
           (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList() ??
           [],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/resource.dart';
+import '../services/academic_service.dart';
 import '../services/resource_service.dart';
 import '../theme.dart';
 import '../utils/navigation.dart';
@@ -48,6 +49,7 @@ class _ResourceUploadDialogState extends State<ResourceUploadDialog> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   ResourceType _type = ResourceType.presentation;
+  String? _subjectId;
   String? _validationError;
   bool _busy = false;
 
@@ -65,6 +67,20 @@ class _ResourceUploadDialogState extends State<ResourceUploadDialog> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.subjectId == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final academic = context.read<AcademicService>();
+        if (academic.catalogue.isEmpty && !academic.isLoading) {
+          academic.loadCatalogue();
+        }
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
@@ -78,6 +94,14 @@ class _ResourceUploadDialogState extends State<ResourceUploadDialog> {
       return;
     }
 
+    final subjectId = widget.subjectId ?? _subjectId;
+    if (widget.subjectId == null && (subjectId == null || subjectId.isEmpty)) {
+      setState(
+        () => _validationError = 'Please choose a subject for this resource.',
+      );
+      return;
+    }
+
     setState(() {
       _busy = true;
       _validationError = null;
@@ -88,7 +112,7 @@ class _ResourceUploadDialogState extends State<ResourceUploadDialog> {
       title: title,
       description: _descriptionController.text.trim(),
       resourceType: _type,
-      subjectId: widget.subjectId,
+      subjectId: subjectId,
       chapterId: widget.chapterId,
       lessonId: widget.lessonId,
     );
@@ -115,6 +139,11 @@ class _ResourceUploadDialogState extends State<ResourceUploadDialog> {
     final target = label == null || label.isEmpty
         ? 'the resource library'
         : label;
+    final needsSubjectPicker = widget.subjectId == null;
+    final academic = needsSubjectPicker
+        ? context.watch<AcademicService>()
+        : null;
+    final subjects = academic?.catalogue ?? const [];
 
     return AlertDialog(
       backgroundColor: Colors.white,
@@ -128,7 +157,9 @@ class _ResourceUploadDialogState extends State<ResourceUploadDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'The file is uploaded to the Supabase "resources" bucket and linked automatically to $target.',
+                needsSubjectPicker
+                    ? 'Choose the subject this resource belongs to. The file is uploaded to the Supabase "resources" bucket.'
+                    : 'The file is uploaded to the Supabase "resources" bucket and linked automatically to $target.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: AppColors.textSecondary,
                   height: 1.45,
@@ -145,6 +176,46 @@ class _ResourceUploadDialogState extends State<ResourceUploadDialog> {
                   border: OutlineInputBorder(),
                 ),
               ),
+              if (needsSubjectPicker) ...[
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: _subjectId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Subject',
+                    border: OutlineInputBorder(),
+                  ),
+                  hint: Text(
+                    subjects.isEmpty
+                        ? (academic?.isLoading == true
+                              ? 'Loading subjects...'
+                              : 'No subjects available')
+                        : 'Select a subject',
+                  ),
+                  items: [
+                    for (final listing in subjects)
+                      DropdownMenuItem<String>(
+                        value: listing.subject.id,
+                        child: Text(
+                          listing.subject.code?.isNotEmpty == true
+                              ? '${listing.subject.code} · ${listing.subject.title}'
+                              : listing.subject.title,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _busy
+                      ? null
+                      : (value) {
+                          setState(() {
+                            _subjectId = value;
+                            if (_validationError != null) {
+                              _validationError = null;
+                            }
+                          });
+                        },
+                ),
+              ],
               const SizedBox(height: 14),
               DropdownButtonFormField<ResourceType>(
                 initialValue: _type,

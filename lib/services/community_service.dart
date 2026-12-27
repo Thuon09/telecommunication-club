@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
 
 import '../config/supabase_config.dart';
 import '../models/community.dart';
+import '../utils/postgrest_filter.dart';
 import 'supabase_service.dart';
 import 'auth_service.dart';
 
@@ -885,7 +886,7 @@ class CommunityService extends ChangeNotifier {
         final query = searchQuery?.trim();
         if (query != null && query.isNotEmpty) {
           queryBuilder = queryBuilder.or(
-            'title.ilike.%$query%,content.ilike.%$query%',
+            orIlikeFilter(['title', 'content'], query),
           );
         }
         return queryBuilder
